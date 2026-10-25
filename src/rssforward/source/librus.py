@@ -9,16 +9,16 @@
 # pylint: disable=E0401 (import-error)
 
 import logging
-from typing import Any
+from typing import Any, List, DefaultDict
 import datetime
 
 from librus_apix.exceptions import MaintananceError, TokenError
 from librus_apix.grades import get_grades
 from librus_apix.announcements import get_announcements
 from librus_apix.attendance import get_attendance
-from librus_apix.homework import get_homework, homework_detail
+from librus_apix.homework import get_homework, homework_detail, Homework
 from librus_apix.messages import get_received, message_content, get_max_page_number, MessageData, Message
-from librus_apix.schedule import get_schedule
+from librus_apix.schedule import get_schedule, Event
 
 from librus_apix.client import Client, new_client
 
@@ -139,7 +139,7 @@ def generate_content(client: Client) -> dict[str, str]:
     year = curr_dt.year
     month = curr_dt.month
     _LOGGER.info("accessing schedule in %s-%s", year, month)
-    schedule = get_schedule(client, month, year)
+    schedule: DefaultDict[int, List[Event]] = get_schedule(client, month, year)
     gen_data = generate_schedule_feed(schedule, year, month)
     ret_dict.update(gen_data)
 
@@ -158,7 +158,7 @@ def generate_content(client: Client) -> dict[str, str]:
     end_dt_str = end_dt.date().strftime("%Y-%m-%d")
     # end_dt = str(end_dt.date())
     _LOGGER.info("accessing homework: %s %s", start_dt_str, end_dt_str)
-    homework = get_homework(client, start_dt_str, end_dt_str)  # dates in format %Y-%m-%d
+    homework: List[Homework] = get_homework(client, start_dt_str, end_dt_str)  # dates in format %Y-%m-%d
     gen_data = generate_homework_feed(homework, client)
     ret_dict.update(gen_data)
 
@@ -408,12 +408,14 @@ def add_announcement(feed_gen, data_dict):
     feed_item.pubDate(item_date)
 
 
-def generate_schedule_feed(schedule, year, month):
+def generate_schedule_feed(schedule: DefaultDict[int, List[Event]], year, month):
     feed_gen = init_feed_gen(MAIN_URL)
     feed_gen.title("Terminarz")
     feed_gen.description("terminarz")
 
+    # event_list: List[Event]
     for event_list in schedule.values():
+        # item: Event
         for item in event_list:
             # if item.href:
             #     # href is optional. Is filled in case of presence of details of event
@@ -428,7 +430,7 @@ def generate_schedule_feed(schedule, year, month):
                 "item_date": item_date_str,
                 "title": item.title,
                 "subject": item.subject,
-                "number": item.number,
+                "hour": item.number,
                 "description": item.data,
             }
             add_schedule(feed_gen, data_dict)
@@ -437,12 +439,13 @@ def generate_schedule_feed(schedule, year, month):
     return {"schedule.xml": content}
 
 
+## in addition function calculates HASH of given "data_dict"
 def add_schedule(feed_gen, data_dict):
     item_date = data_dict["item_date"]
     title = data_dict["title"]
     subject = data_dict["subject"]
-    number = data_dict["number"]
-    description = data_dict["description"]
+    number = data_dict["hour"]
+    description_dict = data_dict["description"]
 
     feed_item = feed_gen.add_entry()
 
@@ -452,10 +455,20 @@ def add_schedule(feed_gen, data_dict):
 
     feed_item.title(title)
     feed_item.author({"name": "Librus", "email": "Librus"})
+
     # fill description
-    description = "\n".join(description)
+    description = ""
+    for key, value in description_dict.items():
+        if value == "unknown":
+            description += f"\n{key}"
+        else:            
+            description += f"\n{key}: {value}"
+    if description:
+        description = description[1:]
+
     item_desc = f"""\
 Data: {item_date}
+Rodzaj: {title}
 Przedmiot: {subject}
 Nr lekcji: {number}
 Opis:
@@ -468,7 +481,7 @@ Opis:
     feed_item.pubDate(item_date)
 
 
-def generate_homework_feed(homework, token):
+def generate_homework_feed(homework: List[Homework], token):
     feed_gen = init_feed_gen(MAIN_URL)
     feed_gen.title("Prace domowe")
     feed_gen.description("prace domowe")
@@ -477,17 +490,16 @@ def generate_homework_feed(homework, token):
         # pprint.pprint(item)
         item_details = homework_detail(token, item.href)
         task_date = item_details["Data udostępnienia"]
-        item_date = string_to_date(task_date)
 
         item_desc = ""
         for key, val in item_details.items():
             item_desc += f"{key}: {val}\n"
 
         data_dict = {
-            "item_date": item_date,
-            "title": item.title,
+            "item_date": task_date,
+            "teacher": item.teacher,
+            "lesson": item.lesson,
             "subject": item.subject,
-            "number": item.number,
             "description": item_desc,
         }
         add_homework(feed_gen, data_dict)
@@ -496,11 +508,12 @@ def generate_homework_feed(homework, token):
     return {"homework.xml": content}
 
 
+## in addition function calculates HASH of given "data_dict"
 def add_homework(feed_gen, data_dict):
     item_date = data_dict["item_date"]
     teacher = data_dict["teacher"]
-    subject = data_dict["subject"]
     lesson = data_dict["lesson"]
+    subject = data_dict["subject"]
     item_desc = data_dict["description"]
 
     feed_item = feed_gen.add_entry()
@@ -515,7 +528,8 @@ def add_homework(feed_gen, data_dict):
     item_desc = convert_to_html(item_desc)
     feed_item.content(item_desc)
     # fill publish date
-    feed_item.pubDate(item_date)
+    publish_date = string_to_date(item_date)
+    feed_item.pubDate(publish_date)
 
 
 # ============================================================

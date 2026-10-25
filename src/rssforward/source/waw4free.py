@@ -46,7 +46,10 @@ def get_content(items_num=20):
     news_links = get_news_links(items_num, throw=False)
     if not news_links:
         return None
+    return get_content_from_links(news_links)
 
+
+def get_content_from_links(news_links):
     feed_gen: FeedGenerator = init_feed_gen(MAIN_URL)
     feed_gen.title(MAIN_NAME)
     feed_gen.description(MAIN_NAME)
@@ -84,7 +87,12 @@ def get_news_links(posts_num, *, throw=True):
     articles_list = soup.find_all("div", attrs={"class": "box"})
     for article in articles_list:
         article_classes = article.get("class")
-        link = article.select("a")[0]
+        links_list = article.select("a")
+        if not links_list:
+            ## probably charity box
+            _LOGGER.warning("unable to get links from: %s", article)
+            continue
+        link = links_list[0]
         item_url = link["href"]
         full_url = urljoin(MAIN_URL, item_url)
         if "info-box" in article_classes:
@@ -141,27 +149,32 @@ def extract_news_data(news_url=None, content=None):
     articles_list = soup.find_all("div", attrs={"class": "article"})
     article = articles_list[0]
 
-    article_title_list = article.find_all("h1", attrs={"itemprop": "name"})
+    # usually 'itemprop' contains 'name', sometimes 'headline' value
+    article_title_list = article.select('h1[itemprop="name"], h1[itemprop="headline"]')
     if not article_title_list:
         _LOGGER.warning("unable to get event from: %s", news_url)
         return None
     title_text = article_title_list[0].text
 
-    article_element = article.find_all("div", attrs={"class": "box-category"})[0]
-    article_element.clear()
+    article_element_list = article.find_all("div", attrs={"class": "box-category"})
+    for article_element in article_element_list:
+        article_element.clear()
 
-    article_element = article.find_all("div", attrs={"id": "article_share"})[0]
-    article_element.clear()
+    article_element_list = article.find_all("div", attrs={"id": "article_share"})
+    for article_element in article_element_list:
+        article_element.clear()
 
     article_element_list = article.find_all("div", attrs={"id": "inrebox"})
     for item in article_element_list:
         item.clear()
 
-    article_element = article.find_all("div", attrs={"id": "stopka_ogloszenia"})[0]
-    article_element.clear()
+    article_element_list = article.find_all("div", attrs={"id": "stopka_ogloszenia"})
+    for article_element in article_element_list:
+        article_element.clear()
 
-    article_element = article.find_all("div", attrs={"class": "zobacz-box-text"})[0]
-    article_element.clear()
+    article_element_list = article.find_all("div", attrs={"class": "zobacz-box-text"})
+    for article_element in article_element_list:
+        article_element.clear()
 
     item_desc = str(article)
     item_desc = normalize_string(item_desc)

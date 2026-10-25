@@ -123,8 +123,13 @@ def extract_news_data(news_url):
 
     id_value = news_url.rsplit("/", 1)[-1]
 
-    article = soup.find_all("div", attrs={"id": "column-2"})[0]
+    ## usually id 'div', at least once happened to be 'article'
+    articles_list = soup.find_all(["div", "article"], attrs={"id": "column-2"})
+    if not articles_list:
+        _LOGGER.warning("unable to get article from: %s", news_url)
+        return None
 
+    article = articles_list[0]
     article_title_list = article.find_all("h1", attrs={"class": "article-title"})
     if not article_title_list:
         _LOGGER.warning("unable to get event from: %s", news_url)
