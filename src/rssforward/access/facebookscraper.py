@@ -13,6 +13,9 @@ import logging
 import time
 import datetime
 import locale
+import os
+
+from pathlib import Path
 
 import threading
 from contextlib import contextmanager
@@ -20,6 +23,8 @@ from contextlib import contextmanager
 import selenium.common
 from selenium import webdriver
 from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 
 from rssforward.utils import add_timezone, calculate_str_hash
 from rssforward.source.utils.selenium import init_selenium_driver
@@ -113,18 +118,12 @@ class FacebookScraper:
         return items_data
 
     def get_page_posts(self, page_id):
-        self.driver.get(f"{MAIN_URL}/{page_id}/?locale=en")
+        for _attempt in range(3):
+            article_list = self._open_get_articles(page_id)
+            if article_list:
+                break
+            time.sleep(2)  ## wait before reload
 
-        self.title = self.driver.title
-
-        self._accept_cookies()
-        self._close_login_popup()
-        self._hide_login_bar()
-
-        time.sleep(2)  ## wait for article elements
-
-        found_articles = []
-        article_list = self.driver.find_elements(By.CSS_SELECTOR, "div[data-pagelet]")
         if not article_list:
             _LOGGER.error("could not get posts list")
             # curr_size = self.driver.get_window_size()
@@ -133,6 +132,7 @@ class FacebookScraper:
             return []
 
         _LOGGER.debug("found article elements: %s", len(article_list))
+        found_articles = []
         for article in article_list:
             tag_pagelet = article.get_attribute("data-pagelet")
             if not tag_pagelet.startswith("TimelineFeedUnit"):
@@ -315,6 +315,83 @@ class FacebookScraper:
     #             ret_list.append(item)
     #     return ret_list
 
+    def _open_get_articles(self, page_id):
+        url = f"{MAIN_URL}/{page_id}/?locale=en"
+        _LOGGER.debug("opening url: %s", url)
+        self.driver.get(url)
+
+        self.title = self.driver.title
+
+        self._store_screenshot("/tmp/facebook/01_after_open.png")
+        self._accept_cookies()
+        self._store_screenshot("/tmp/facebook/02_after_cookies.png")
+        self._close_login_popup()
+        self._store_screenshot("/tmp/facebook/03_after_login.png")
+        self._hide_login_bar()
+        self._store_screenshot("/tmp/facebook/04_after_hide_bar.png")
+
+        # article_list = self.driver.find_elements(By.CSS_SELECTOR, "div[data-pagelet]")
+        try:
+            _LOGGER.info("waiting for articles")
+            article_list = WebDriverWait(self.driver, 5).until(
+                EC.presence_of_all_elements_located(
+                    (By.CSS_SELECTOR, "div[data-pagelet^='TimelineFeedUnit_']")
+                )
+            )
+            return article_list
+
+        except selenium.common.exceptions.TimeoutException:
+            screenshot_path = "/tmp/facebook/05_articles.png"
+            _LOGGER.error("could not find posts - screenshot taken: %s", screenshot_path)
+            self._store_screenshot(screenshot_path)
+            return []
+
+    def _is_page_not_available(self) -> bool:
+        try:
+            # _error_message = WebDriverWait(self.driver, 3).until(
+            #     EC.presence_of_element_located((
+            #         By.XPATH,
+            #         "//*[contains(text(), \"The page isn't available right now\")]"
+            #     ))
+            # )
+
+            _error_message = self.driver.find_elements(
+                By.XPATH,
+                "//*[contains(text(), \"The page isn't available right now\")]"
+            )
+
+        except selenium.common.exceptions.TimeoutException:
+            return False
+    
+        _LOGGER.warning("Facebook page is unavailable")
+        # return True
+
+        ## clicking reload button
+        try:
+            reload_button = WebDriverWait(self.driver, 5).until(
+                EC.element_to_be_clickable((
+                    By.XPATH,
+                    "//*[self::button or self::a][.//text()[contains(., 'Reload page')] or contains(text(), 'Reload page')]"
+                ))
+            )
+        
+            reload_button.click()
+            _LOGGER.info("clicked Facebook reload button")
+        
+            return True
+        
+        except selenium.common.exceptions.TimeoutException:
+            _LOGGER.warning("could not find Facebook reload button")
+            return True
+
+    def _store_screenshot(self, screenshot_path: str):
+        path = Path(screenshot_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        _LOGGER.info("screenshot taken: %s", screenshot_path)
+        self.driver.save_full_page_screenshot(screenshot_path)  # nosec
+        # self.driver.save_screenshot(screenshot_path)  # nosec
+
     ## expand post description to see whole content
     def _expand_see_more(self, item) -> bool:
         mainbutton_list = item.find_elements(By.CSS_SELECTOR, "[role='button']")
@@ -326,7 +403,7 @@ class FacebookScraper:
                 continue
 
             try:
-                button.click()
+                return self._click_item(button)
             except selenium.common.exceptions.ElementClickInterceptedException:
                 ## obscured by other element - try to hide by CSS
                 return False
@@ -334,10 +411,62 @@ class FacebookScraper:
             return True
         return False
 
+    def _click_item(self, element, timeout=5, retries=3):
+        wait = WebDriverWait(self.driver, timeout)
+    
+        for attempt in range(retries):
+            try:
+                wait.until(lambda _: element.is_displayed() and element.is_enabled())
+    
+                self.driver.execute_script(
+                    "arguments[0].scrollIntoView({block: 'center'});",
+                    element,
+                )
+    
+                element.click()
+                return True
+    
+            except selenium.common.exceptions.TimeoutException:
+                _LOGGER.warning(
+                    "click timeout (attempt %d/%d): %s",
+                    attempt + 1,
+                    retries,
+                    element,
+                )
+    
+                if attempt == retries - 1:
+                    self._store_screenshot(
+                        "/tmp/facebook/click_intercepted.png"
+                    )  # nosec
+                    raise
+    
+                time.sleep(0.5)
+
+            except selenium.common.exceptions.ElementClickInterceptedException:
+                _LOGGER.warning(
+                    "click intercepted (attempt %d/%d): %s",
+                    attempt + 1,
+                    retries,
+                    element,
+                )
+    
+                if attempt == retries - 1:
+                    self._store_screenshot(
+                        "/tmp/facebook/click_intercepted.png"
+                    )  # nosec
+                    raise
+    
+                time.sleep(0.5)
+    
+            except selenium.common.exceptions.StaleElementReferenceException:
+                _LOGGER.debug("element became stale, retrying")
+                time.sleep(0.5)
+    
+        return False
+
     def _take_screenshot(self, screenshot_id):
-        screenshot_path = f"/tmp/screenshot_{screenshot_id}.png"  # nosec
-        self.driver.save_screenshot(screenshot_path)
-        _LOGGER.debug("screenshot stored in %s", screenshot_path)
+        screenshot_path = f"/tmp/facebook/screenshot_{screenshot_id}.png"  # nosec
+        self._store_screenshot(screenshot_path)
 
     def _accept_cookies(self):
         _LOGGER.debug("closing cookies popup")
@@ -349,20 +478,37 @@ class FacebookScraper:
 
     def _close_login_popup(self):
         _LOGGER.debug("closing login popup")
-        try:
-            for _rep in range(3):
+        wait = WebDriverWait(self.driver, 5)
+        for _rep in range(3):
+            try:
                 close_button_list = self.driver.find_elements(By.CSS_SELECTOR, "[aria-label='Close']")
-                for item in close_button_list:
-                    button_item = item.find_elements(By.TAG_NAME, "i")
-                    if not button_item:
-                        _LOGGER.warning("could not close login popup")
-                        time.sleep(0.5)
-                        break
-                    button_item[0].click()
+                if not close_button_list:
+                    _LOGGER.debug("login popup items not found")
                     return
-        except selenium.common.exceptions.ElementClickInterceptedException:
-            self.driver.save_screenshot("/tmp/facebook_click_intercepted.png")  # nosec
-            raise
+
+                for close_element in close_button_list:  
+                    # button_items = item.find_elements(By.TAG_NAME, "i")
+                    # if not button_items:
+                    #     _LOGGER.warning("could not close login popup")
+                    #     time.sleep(1.0)
+                    #     break
+                    # button = button_items[0]
+                    if not close_element.is_displayed():
+                        continue    
+               
+                    wait.until(
+                        EC.element_to_be_clickable(close_element)
+                    )
+                
+                    close_element.click()
+                    return
+                
+                _LOGGER.debug("waiting for login popup close button")
+                time.sleep(1.0)
+
+            except selenium.common.exceptions.ElementClickInterceptedException:
+                self._store_screenshot("/tmp/facebook/login_popup_click_intercepted.png")  # nosec
+                raise
 
     def _hide_login_bar(self):
         _LOGGER.debug("hiding login bar")
