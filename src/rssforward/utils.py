@@ -78,8 +78,8 @@ def timestamp_to_date(timestamp) -> datetime.datetime:
 
 # iso format: '2024-06-04T14:23:41Z'
 def stringiso_to_date(datetime_string) -> datetime.datetime:
-    item_date = datetime.datetime.fromisoformat(datetime_string)
-    return add_timezone(item_date)
+    ## already with timezone information
+    return datetime.datetime.fromisoformat(datetime_string)
 
 
 # handled format: 2024-06-04T14:23:41.077Z

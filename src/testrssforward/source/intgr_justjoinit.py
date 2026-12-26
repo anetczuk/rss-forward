@@ -39,7 +39,7 @@ import sys
 import logging
 
 from rssforward import logger
-from rssforward.source.justjoinit import get_description
+from rssforward.source.justjoinit import get_offers_links, get_offer_info, offer_to_html, get_offers_content
 from rssforward.utils import write_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,14 +52,37 @@ def main():
     # gen_data = generator.generate()
     # print(gen_data)
 
-    url = "https://justjoin.it/job-offer/link-group-c-and-qt-qml-software-engineer-poznan-c"
-    desc = get_description(url)
+    main_url = "https://justjoin.it/job-offers/warszawa/c?sortBy=newest"
+    offers_links = get_offers_links(main_url, 20)
+    if not offers_links:
+        _LOGGER.error("FAILED - no offers")
+        sys.exit(1)
+
+    import pprint
+    pprint.pprint( offers_links )
+
+    offer = offers_links[0]
+    offer_info = get_offer_info(offer)
+    if not offer_info:
+        _LOGGER.error("FAILED - no offer info")
+        sys.exit(1)
+
+    pprint.pprint( offer_info )
+
+    desc = offer_to_html(offer_info)
     if not desc:
-        _LOGGER.error("FAILED")
+        _LOGGER.error("FAILED - no desc")
         sys.exit(1)
 
     # ruff: noqa: S108
-    write_data("/tmp/justjoinit.html", desc)
+    out_file = "/tmp/justjoinit.html"
+    write_data(out_file, desc)
+    print(f"description stored in file://{out_file}")
+    
+    feed_xml = get_offers_content("Justjoin test", main_url, 2)
+    out_file = "/tmp/justjoinit.xml"
+    write_data(out_file, feed_xml)
+    print(f"feed XML stored in file://{out_file}")
 
 
 if __name__ == "__main__":

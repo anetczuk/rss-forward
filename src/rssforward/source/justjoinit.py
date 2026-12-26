@@ -10,15 +10,17 @@
 
 import logging
 from enum import Enum, unique
-import time
+import datetime
 
 import pprint
 import json
 import requests
+import re
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
-from rssforward.utils import convert_to_html, stringisoz_to_date, escape_html, normalize_string
+from rssforward.utils import convert_to_html, stringiso_to_date, escape_html, normalize_string
 from rssforward.rssgenerator import RSSGenerator
 from rssforward.rss.utils import init_feed_gen, dumps_feed_gen
 
@@ -28,12 +30,19 @@ _LOGGER = logging.getLogger(__name__)
 MAIN_URL = "https://justjoin.it/"
 
 
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/116.0",
+    "Version": "2",
+}
+
+
 @unique
 class ParamsField(Enum):
     FILTER = "filter"
     LABEL = "label"
     URL = "url"
     ITEMSPERFETCH = "itemsperfetch"
+    RECENTDAYS = "recentdays"
     OUTFILE = "outfile"
 
 
@@ -59,98 +68,99 @@ class JustJoinItGenerator(RSSGenerator):
             filter_label = filter_data.get(ParamsField.LABEL.value)
             filter_url = filter_data.get(ParamsField.URL.value)
             filter_items = filter_data.get(ParamsField.ITEMSPERFETCH.value, 20)
-            _LOGGER.info("accessing: %s", filter_label)
+            filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
+            _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            content = get_offers_content(filter_label, filter_url, filter_items)
+            content = get_offers_content(filter_label, filter_url, filter_items, filter_days)
             ret_dict[outfile] = content
         return ret_dict
 
 
-def get_offers_content(label, filter_url, filter_items, attempts=3, *, throw=True):
-    headers = {
-        "User-Agent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/116.0",
-        "Version": "2",
-    }
-    response = requests.get(filter_url, headers=headers, timeout=30)
+# ============================================================
 
-    if response.status_code not in (200, 204):
-        if throw:
-            message = f"unable to get data: {response.status_code}"
-            raise RuntimeError(message)
-        return None
 
-    response_json = json.loads(response.text)
+def get_offers_content(label, main_url, items_num_to_fetch, recent_days=777, attempts=3, *, throw=True):
+    json_offers_list = get_offers_links(main_url, items_num_to_fetch, throw=throw)
 
     feed_gen = init_feed_gen(MAIN_URL)
     feed_gen.title(label)
     feed_gen.description(label)
 
-    json_offers_list = response_json["data"]
-    items_num = min(filter_items, len(json_offers_list))
-    json_offers_list = json_offers_list[0:items_num]
-
     _LOGGER.info("found %s items", len(json_offers_list))
     for offer in json_offers_list:
-        add_offer(feed_gen, label, offer, attempts=attempts)
+        to_continue = add_offer(feed_gen, label, offer, recent_days, _attempts=attempts)
+        if not to_continue:
+            break
 
     return dumps_feed_gen(feed_gen)
 
 
-def add_offer(feed_gen, label, data_dict, attempts=3):
+def add_offer(feed_gen, label, offer_url, recent_days, _attempts=3) -> bool:
+    _LOGGER.info("getting offer details: %s", offer_url)
+    data_dict = get_offer_info(offer_url)
+
+    offer_id = data_dict["id"]
     offer_title = data_dict["title"]
-    offer_company = data_dict["companyName"]
-    offer_published = data_dict["publishedAt"]
+    offer_company = data_dict["company"]
+    offer_published = data_dict["date_posted"]
     # print(f"  {offer_company} {offer_title} {offer_published}")
+
+    # required_skills = data_dict.get("requiredSkills")
+    # if isinstance(required_skills, list):
+    #     data_dict["requiredSkills"] = sorted(required_skills)
+
+    item_date = stringiso_to_date(offer_published)
+
+    curr_time = datetime.datetime.now(tz=datetime.timezone.utc)
+    time_diff = curr_time - item_date
+    diff_days = time_diff.total_seconds() / (60 * 60 * 24)
+    if diff_days > recent_days:
+        ## do not add older offers - on the site refreshed/renewed offers change its ID, so
+        ## the offer will appear again in RSS with original publish date
+        _LOGGER.warning("skipping offer - older than 7 days, publish date: %s", offer_published)
+        return False
+
+    item_desc = offer_to_html(data_dict)    # fill description
 
     ########
 
-    required_skills = data_dict.get("requiredSkills")
-    if isinstance(required_skills, list):
-        data_dict["requiredSkills"] = sorted(required_skills)
-
     feed_item = feed_gen.add_entry()
-
-    slug = data_dict["slug"]
 
     # data_hash = calculate_dict_hash(data_dict)
     # calculating hash from data dict is to "fragile"
     # add date to prevent hash collision (very unlikely, but still...)
-    item_id = f"{offer_published}_{slug}"
-    feed_item.id(item_id)
+    feed_item.id(offer_id)
 
     feed_item.title(f"{label}: {offer_company} - {offer_title}")
     feed_item.author({"name": "justjoin.it", "email": "justjoin.it"})
+    feed_item.content(item_desc)
+    feed_item.pubDate(item_date)                        # fill publish date
+    feed_item.link(href=offer_url, rel="alternate")
+    # feed_item.link( href=desc_url, rel='via')        # does not work in thunderbird
+    
+    return True
 
-    # fill description
-    desc_url = f"https://justjoin.it/offers/{slug}"
-    _LOGGER.info("getting offer details: %s", desc_url)
 
-    for rep in range(attempts):
-        item_desc = get_description(desc_url)
-        if item_desc is not None:
-            break
-        time.sleep(1.5)
-        _LOGGER.error("no description for url (attempt: %s) %s", rep + 1, desc_url)
-    else:
-        _LOGGER.error("no description for url after %s attempts: %s", attempts, desc_url)
-        item_desc = ""
+def offer_to_html(data_dict: dict[str, str]) -> str:
+    offer_id = data_dict["id"]
+    offer_desc = data_dict["description"]
+    offer_salary = data_dict["salary"]
 
-    employment_details = ""
-    employment_types = data_dict["employmentTypes"]
-    for item in employment_types:
-        emp_currency = item["currency"]
-        emp_from = item["from"]
-        emp_to = item["to"]
-        emp_type = item["type"]
-        emp_gross = item["gross"]
-        emp_currency = emp_currency.upper()
-        gross_label = "Gross" if emp_gross else "Net"
-        employment_details += (
-            f"<div><b>Wynagrodzenie:</b> {emp_from} - {emp_to} {emp_currency} {gross_label} {emp_type}</div>\n"
-        )
+    item_desc = offer_desc
+    item_desc = normalize_string(item_desc)
+    item_desc = convert_to_html(item_desc)
 
     data_string = pprint.pformat(data_dict)
     data_string = escape_html(data_string)
+
+    if offer_salary:
+        item_desc = f"""\
+<b>Salary:</b> {offer_salary}
+
+<br/>
+
+{item_desc}
+"""
 
     item_desc = f"""\
 <style>
@@ -166,103 +176,182 @@ svg {{
 }}
 </style>
 
-{employment_details}
-
-<br/>
-
 {item_desc}
 
 <br/>
 
 <div>
-ID: {item_id}<br/>
+ID: {offer_id}<br/>
 Data:<br/>
 <pre>
 {data_string}
 </pre>
 </div>
 """
-    feed_item.content(item_desc)
-
-    # fill publish date
-    item_date = stringisoz_to_date(offer_published)
-    feed_item.pubDate(item_date)
-    feed_item.link(href=desc_url, rel="alternate")
-    # feed_item.link( href=desc_url, rel='via')        # does not work in thunderbird
+    return item_desc
 
 
-def get_description(url):
-    headers = {
-        "User-Agent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/116.0",
-        "Version": "2",
+# ============================================================
+
+
+def get_offers_links(main_url, items_num_to_fetch, *, throw=True):
+    response = requests.get(main_url, headers=HEADERS, timeout=20)
+    response.raise_for_status()
+    
+    soup = BeautifulSoup(response.text, "html.parser")
+    
+    offers = []
+    
+    for link in soup.select("a.offer-card[href]"):
+        href = link["href"]
+        offers.append(urljoin(main_url, href))
+
+    items_num = min(items_num_to_fetch, len(offers))
+    json_offers_list = offers[0:items_num]
+    return json_offers_list
+
+
+def get_offer_info(offer_link) -> dict[str, str]:
+    response = requests.get(
+        offer_link,
+        headers=HEADERS,
+        timeout=20
+    )
+    response.raise_for_status()
+
+    soup = BeautifulSoup(response.text, "html.parser")
+
+    offer_slug = urlparse(offer_link).path.rstrip("/").split("/")[-1]
+
+    result = {
+        "id": "",
+        "url": offer_link,
+        "title": "",
+        "company": "",
+        "location": "",
+        "salary": "",
+        "experience": "",
+        "employment_type": "",
+        "contract_type": "",
+        "work_mode": "",
+        "date_posted": "",
+        "valid_through": "",
+        "description": "",
     }
 
-    for _i in range(2):
+    # Extract JSON-LD structured data if available
+    for script in soup.find_all("script", type="application/ld+json"):
         try:
-            response = requests.get(url, headers=headers, timeout=30)
-            if response.status_code in (200, 204):
-                # got response - break the loop
-                break
-            # sometimes server responds with code 500 - in this case send another request
-            _LOGGER.warning("unable to get description from url: %s response: %s", url, response.status_code)
-        except requests.exceptions.ReadTimeout as exc:
-            _LOGGER.warning("unable to get description from url: %s exception: %s", url, exc)
-        # next iteration
-        time.sleep(2.0)
-    else:
-        # could not reach description page
-        _LOGGER.warning("unable to get description from url: %s after several attempts", url)
-        return None
+            data = json.loads(script.string or script.get_text())
 
-    content_bytes = response.content
-    content = content_bytes.decode("utf-8")
-    soup = BeautifulSoup(content, "html.parser")
+            if isinstance(data, list):
+                items = data
+            else:
+                items = data.get("@graph", [data])
 
-    ## remove all style elements
-    for style in soup.find_all("style"):
-        style.decompose()
+            for item in items:
+                if item.get("@type") != "JobPosting":
+                    continue
 
-    # data_dict = extract_data_dict(soup)
-    # if data_dict is None:
-    #     _LOGGER.warning("unable to extract data from response: %s\nsoup object: %s", url, soup)
-    #     return None
-    # data_dict = get_nested_dict(data_dict, ["props", "pageProps", "offer"])
-    # # pprint.pprint(data_dict)
-    # data_body = data_dict.get("body")
-    # return data_body
+                # import pprint
+                # pprint.pprint(item)
 
-    content_list = []
+                posted_date = item["datePosted"]
+                result["id"] = f"{posted_date}_{offer_slug}"
+                result["title"] = item["title"]
+                result["company"] = item["hiringOrganization"]["name"]
+                result["date_posted"] = posted_date
+                result["valid_through"] = item["validThrough"]
 
-    # tech_stack_list = soup.find_all("h2", attrs={"class": "MuiTypography-root"})
-    # for title_item in tech_stack_list:
-    #     title_content = str(title_item)
-    #     if "Tech stack" not in title_content:
-    #         continue
-    #     tech_div = title_item.parent
-    #     ## remove all ul elements
-    #     for ul_elem in tech_div.find_all("li"):
-    #         ul_elem.decompose()
-    #     content_list.append(str(tech_div))
-    #     break
+                result["description"] = item["description"]
 
-    job_desc_list = soup.find_all("h3", attrs={"class": "MuiTypography-root"})
-    for title_item in job_desc_list:
-        title_content = str(title_item)
-        if "Job description" not in title_content:
+                location = item.get("jobLocation", {})
+                if isinstance(location, list):
+                    location = location[0] if location else {}
+
+                address = location.get("address", {})
+                result["location"] = (
+                    address.get("addressLocality", "")
+                )
+
+        except (json.JSONDecodeError, AttributeError, TypeError):
             continue
 
-        title_parent = title_item.parent
-        desc_div = title_parent.nextSibling
-        desc_parent = desc_div.parent
-        content_list.append(str(desc_parent))
-        break
+    # Extract information from page text
+    page_text = soup.get_text("\n", strip=True)
+    lines = [line.strip() for line in page_text.splitlines() if line.strip()]
+    
+    labels = {
+        "experience": "Experience",
+        "employment_type": "Employment Type",
+        "contract_type": "Contract type",
+        "work_mode": "Work mode",
+        "location": "Location",
+    }
+    
+    for key, label in labels.items():
+        for i, line in enumerate(lines):
+            if line.lower() == label.lower() and i + 1 < len(lines):
+                result[key] = lines[i + 1]
+                break
 
-    if len(content_list) == 2:
-        content_list.insert(1, "")
+    # Extract salary
+    text = soup.get_text(" ", strip=True)
+    result["salary"] = extract_salary(text)
 
-    item_desc = "\n".join(content_list)
-    item_desc = normalize_string(item_desc)
-    return convert_to_html(item_desc)
+    return result
+
+
+def extract_salary(page_text: str) -> str | None:
+    text = page_text.replace("\xa0", " ").replace("\u202f", " ")
+
+    # Normalize whitespace but preserve logical separation.
+    lines = [
+        re.sub(r"\s+", " ", line).strip()
+        for line in text.splitlines()
+    ]
+
+    text = "\n".join(line for line in lines if line)
+
+    amount = r"\d[\d ]*(?:[,.]\d+)?"
+    currency = r"(?:PLN|EUR|USD|GBP|CHF|CZK|SEK|NOK|DKK)"
+
+    pattern = re.compile(
+        rf"""
+        (?P<amount>
+            {amount}
+            (?:\s*[-–—]\s*{amount})?
+        )
+        \s+
+        (?P<currency>{currency})
+        \s+
+        (?P<period>
+            (?:(?:Net|Gross)\s+)?
+            per\s+(?:hour|month|year|day)
+            (?:\s*[-–—]\s*(?:B2B|UoP))?
+        )
+        """,
+        re.IGNORECASE | re.VERBOSE
+    )
+
+    # Prefer the dedicated salary section.
+    salary_section = re.search(
+        r"(?im)^\s*Salary\s*$([\s\S]{0,300})",
+        text
+    )
+
+    search_text = salary_section.group(1) if salary_section else text
+
+    match = pattern.search(search_text)
+
+    if not match:
+        return None
+
+    return re.sub(
+        r"\s+",
+        " ",
+        match.group(0)
+    ).strip()
 
 
 # ============================================================
