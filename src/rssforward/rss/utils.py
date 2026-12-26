@@ -33,7 +33,7 @@ def add_data_to_feed(feed_gen: FeedGenerator, data_dict: dict[str, Any]):
     # feed_item.link( data_dict["link"], rel="via" )          # does not work in thunderbird
 
 
-def dumps_feed_gen(feed_gen: FeedGenerator):
+def dumps_feed_gen(feed_gen: FeedGenerator) -> str:
     # pylint: disable=W0212
     # ruff: noqa: SLF001
     items_num = len(feed_gen._FeedGenerator__feed_entries)
