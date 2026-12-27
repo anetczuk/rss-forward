@@ -96,6 +96,93 @@ def get_offers_content(label, filter_url, filter_items, recent_days=777, *, thro
     return content
 
 
+def add_offer(feed_gen, label, offer_url, recent_days) -> bool:
+    data_dict = get_offer_info(offer_url)
+
+    offer_id = data_dict["id"]
+    offer_title = data_dict["title"]
+    offer_company = data_dict["company"]
+
+    pub_date: datetime.datetime = data_dict["pub_date"]
+    curr_time = datetime.datetime.now(tz=datetime.timezone.utc)
+    time_diff = curr_time - pub_date
+    diff_days = time_diff.total_seconds() / (60 * 60 * 24)
+    if diff_days > recent_days:
+        ## do not add older offers - on the site refreshed/renewed offers change its ID, so
+        ## the offer will appear again in RSS with original publish date
+        _LOGGER.warning("skipping offer - older than 7 days, publish date: %s", pub_date)
+        return False
+
+    item_desc = offer_to_html(data_dict)    # fill description
+
+    ########
+
+    feed_item = feed_gen.add_entry()
+
+    # data_hash = calculate_dict_hash(data_dict)
+    # calculating hash from data dict is to "fragile"
+    # add date to prevent hash collision (very unlikely, but still...)
+    feed_item.id(offer_id)
+
+    feed_item.title(f"{label}: {offer_company} - {offer_title}")
+    feed_item.author({"name": "theprotocol.it", "email": "theprotocol.it"})
+    feed_item.content(item_desc)
+    feed_item.pubDate(pub_date)                        # fill publish date
+    feed_item.link(href=offer_url, rel="alternate")
+    # feed_item.link( href=desc_url, rel='via')        # does not work in thunderbird
+    
+    return True
+
+
+def offer_to_html(data_dict: dict[str, str]) -> str:
+    offer_id = data_dict["id"]
+    offer_desc = data_dict["description"]
+    offer_salary = data_dict["salary"]
+
+    item_desc = offer_desc
+    item_desc = normalize_string(item_desc)
+    item_desc = convert_to_html(item_desc)
+
+    data_string = pprint.pformat(data_dict)
+    data_string = escape_html(data_string)
+
+    item_desc = f"""\
+{item_desc}
+
+<br/>
+<br/>
+
+<div>
+<b>Raw data:</b><br/>
+ID: {offer_id}<br/>
+Data:<br/>
+<pre>
+{data_string}
+</pre>
+</div>
+"""
+
+    if offer_salary:
+        item_desc = f"""\
+<b>Salary:</b> {offer_salary}
+
+<br/>
+
+{item_desc}
+"""
+
+    return item_desc
+
+
+def sleep_random(max_seconds):
+    # ruff: noqa: S311
+    rand_secs = random.randint(1, max_seconds)  # nosec
+    time.sleep(rand_secs)
+
+
+# ============================================================
+
+
 def get_offers_links(filter_url, filter_items, *, throw=True):
     _LOGGER.info("accessing offers list: %s", filter_url)
     response_text: str = selenium_get_content(filter_url)
@@ -118,34 +205,15 @@ def get_offers_links(filter_url, filter_items, *, throw=True):
     return full_list
 
 
-def add_offer(feed_gen, label, offer_url, recent_days, content=None) -> bool:
-    offer_data = extract_offer_data(offer_url, content=content)
-
-    pub_date: datetime.datetime = offer_data["pub_date"]
-    curr_time = datetime.datetime.now(tz=datetime.timezone.utc)
-    time_diff = curr_time - pub_date
-    diff_days = time_diff.total_seconds() / (60 * 60 * 24)
-    if diff_days > recent_days:
-        ## do not add older offers - on the site refreshed/renewed offers change its ID, so
-        ## the offer will appear again in RSS with original publish date
-        _LOGGER.warning("skipping offer - older than 7 days, publish date: %s", pub_date)
-        return False
-
-    offer_data["title"] = label + ": " + offer_data["title"]
-    add_data_to_feed(feed_gen, offer_data)
-
-    return True
-
-
-def extract_offer_data(offer_url=None, content: str = None):
+def get_offer_info(offer_url):
     # sleep_random(3)
 
-    if offer_url:
-        _LOGGER.info("extracting offer data: %s", offer_url)
-        content = selenium_get_content(offer_url)
-        if not content:
-            _LOGGER.warning("unable to get job offer content")
-            return None
+    _LOGGER.info("extracting offer data: %s", offer_url)
+    content = selenium_get_content(offer_url)
+    if not content:
+        _LOGGER.warning("unable to get job offer content")
+        return None
+
     soup = BeautifulSoup(content, "html.parser")
 
     data_dict = extract_data_dict(soup)
@@ -173,33 +241,12 @@ def extract_offer_data(offer_url=None, content: str = None):
         if found is False:
             _LOGGER.warning("unhandled section type: %s on address: %s", sec_item, offer_url)
 
-    # data_string = pprint.pformat(data_dict)
-    item_desc = offer_desc
-    item_desc = normalize_string(item_desc)
-    item_desc = convert_to_html(item_desc)
-
-    data_string = pprint.pformat(data_dict)
-    data_string = escape_html(data_string)
-
-    item_desc = f"""\
-{item_desc}
-
-<br/>
-
-<div>
-ID: {offer_id}<br/>
-Data:<br/>
-<pre>
-{data_string}
-</pre>
-</div>
-"""
-
     return {
         "id": offer_id,
-        "title": f"{offer_company} - {offer_title}",
-        "author": {"name": "theprotocol.it", "email": "theprotocol.it"},
-        "content": item_desc,
+        "title": offer_title,
+        "company": offer_company,
+        "salary": "",
+        "description": offer_desc,
         "pub_date": item_date,
         "link": offer_url,
     }
@@ -291,12 +338,6 @@ def match_nested(item_list, nested_list):
         if found:
             sub_list.append(found)
     return match_nested(sub_list, nested_list[1:])
-
-
-def sleep_random(max_seconds):
-    # ruff: noqa: S311
-    rand_secs = random.randint(1, max_seconds)  # nosec
-    time.sleep(rand_secs)
 
 
 # ============================================================
