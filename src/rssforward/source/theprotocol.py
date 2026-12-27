@@ -38,6 +38,7 @@ class ParamsField(Enum):
     LABEL = "label"
     URL = "url"
     ITEMSPERFETCH = "itemsperfetch"
+    RECENTDAYS = "recentdays"
     OUTFILE = "outfile"
 
 
@@ -63,14 +64,15 @@ class TheProtocolGenerator(RSSGenerator):
             filter_label = filter_data.get(ParamsField.LABEL.value)
             filter_url = filter_data.get(ParamsField.URL.value)
             filter_items = filter_data.get(ParamsField.ITEMSPERFETCH.value, 20)
-            _LOGGER.info("accessing: %s", filter_label)
+            filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
+            _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            content = get_offers_content(filter_label, filter_url, filter_items)
+            content = get_offers_content(filter_label, filter_url, filter_items, filter_days)
             ret_dict[outfile] = content
         return ret_dict
 
 
-def get_offers_content(label, filter_url, filter_items, *, throw=True):
+def get_offers_content(label, filter_url, filter_items, recent_days=777, *, throw=True):
     offers_links_list = get_offers_links(filter_url, filter_items, throw=throw)
     if not offers_links_list:
         return None
@@ -81,7 +83,9 @@ def get_offers_content(label, filter_url, filter_items, *, throw=True):
 
     for offer_url in offers_links_list:
         full_url = urljoin(filter_url, offer_url)
-        add_offer(feed_gen, label, full_url)
+        to_continue = add_offer(feed_gen, label, full_url, recent_days)
+        if not to_continue:
+            break
 
     try:
         content = dumps_feed_gen(feed_gen)
@@ -114,20 +118,23 @@ def get_offers_links(filter_url, filter_items, *, throw=True):
     return full_list
 
 
-def add_offer(feed_gen, label, offer_url=None, content=None):
+def add_offer(feed_gen, label, offer_url, recent_days, content=None) -> bool:
     offer_data = extract_offer_data(offer_url, content=content)
 
     pub_date: datetime.datetime = offer_data["pub_date"]
     curr_time = datetime.datetime.now(tz=datetime.timezone.utc)
     time_diff = curr_time - pub_date
     diff_days = time_diff.total_seconds() / (60 * 60 * 24)
-    if diff_days > 7:
+    if diff_days > recent_days:
         ## do not add older offers - on the site refreshed/renewed offers change its ID, so
         ## the offer will appear again in RSS with original publish date
-        return
+        _LOGGER.warning("skipping offer - older than 7 days, publish date: %s", pub_date)
+        return False
 
     offer_data["title"] = label + ": " + offer_data["title"]
     add_data_to_feed(feed_gen, offer_data)
+
+    return True
 
 
 def extract_offer_data(offer_url=None, content: str = None):

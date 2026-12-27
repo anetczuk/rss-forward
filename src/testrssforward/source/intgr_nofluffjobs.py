@@ -39,7 +39,7 @@ import sys
 import logging
 
 from rssforward import logger
-from rssforward.source.nofluffjobs import get_offers_content
+from rssforward.source.nofluffjobs import get_offers_content, get_offers_links, get_offer_info, offer_to_html
 from rssforward.utils import write_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,30 +48,38 @@ _LOGGER = logging.getLogger(__name__)
 def main():
     logger.configure_console()
 
-    url = "https://nofluffjobs.com/pl/warszawa/C%2B%2B?sort=newest"
-
-    # params = {
-    #     ParamsField.FILTER.value: [
-    #         {   ParamsField.LABEL.value: "Offers C++ Warsaw",
-    #             ParamsField.URL.value: url,
-    #             ParamsField.ITEMSPERFETCH.value: 2
-    #         }
-    #     ]
-    # }
-    # generator: RSSGenerator = get_generator(params)
-    # gen_data = generator.generate()
-    # print( gen_data.keys())
-
-    # ruff: noqa: S108
-    offers_content = get_offers_content("xxx", url, 1, "/tmp/nofluffjobs.html")
-    if not offers_content:
-        _LOGGER.error("FAILED")
+    main_url = "https://nofluffjobs.com/pl/warszawa/C%2B%2B?sort=newest"
+    offers_links = get_offers_links(main_url, 20)
+    if not offers_links:
+        _LOGGER.error("FAILED - no offers")
         sys.exit(1)
 
+    import pprint
+    pprint.pprint( offers_links )
+
+    offer = offers_links[0]
+    offer = "https://nofluffjobs.com/pl/job/c-c-embedded-engineer-innowise-warszawa"
+    offer_info = get_offer_info(offer)
+    if not offer_info:
+        _LOGGER.error("FAILED - no offer info")
+        sys.exit(1)
+
+    pprint.pprint( offer_info )
+    
+    desc = offer_to_html(offer_info)
+    if not desc:
+        _LOGGER.error("FAILED - no desc")
+        sys.exit(1)
+    
     # ruff: noqa: S108
-    out_path = "/tmp/nofluffjobs.xml"
-    _LOGGER.info("writing rss to file: file://%s", out_path)
-    write_data(out_path, offers_content)
+    out_file = "/tmp/nofluffjobs.html"
+    write_data(out_file, desc)
+    print(f"description stored in file://{out_file}")
+    
+    feed_xml = get_offers_content("nofluff test", main_url, 2)
+    out_file = "/tmp/nofluffjobs.xml"
+    write_data(out_file, feed_xml)
+    print(f"feed XML stored in file://{out_file}")
 
 
 if __name__ == "__main__":

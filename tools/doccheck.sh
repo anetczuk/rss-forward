@@ -1,6 +1,17 @@
 #!/bin/bash
 
+#
+#
+
 set -eu
+
+
+show_help() {
+    sed -n '/^# /{s/^# //;p;}' "$0";
+}
+
+
+## =============================================
 
 
 ## works both under bash and sh

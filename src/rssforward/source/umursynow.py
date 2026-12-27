@@ -86,7 +86,9 @@ def get_news_links(posts_num=9999, *, _throw=True):
         for article in articles_list:
             article_header = article.find_all("h2", attrs={"class": "search-results__title"})[0]
             link = article_header.select("a")[0]
-            item_url = link["href"]
+            item_url = link.get("href")
+            if not item_url:
+                continue
             full_url = urljoin(MAIN_URL, item_url)
             full_list.append(full_url)
 
