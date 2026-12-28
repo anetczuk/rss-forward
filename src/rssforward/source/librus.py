@@ -9,8 +9,9 @@
 # pylint: disable=E0401 (import-error)
 
 import logging
-from typing import Any, List, DefaultDict
-import datetime
+from typing import Any
+import datetime as dt
+from collections import defaultdict
 
 from librus_apix.exceptions import MaintananceError, TokenError
 from librus_apix.grades import get_grades
@@ -135,11 +136,11 @@ def generate_content(client: Client) -> dict[str, str]:
     ret_dict.update(gen_data)
 
     # ========= schedule =========
-    curr_dt = datetime.datetime.now(tz=datetime.timezone.utc).astimezone()
+    curr_dt = dt.datetime.now(tz=dt.timezone.utc).astimezone()
     year = curr_dt.year
     month = curr_dt.month
     _LOGGER.info("accessing schedule in %s-%s", year, month)
-    schedule: DefaultDict[int, List[Event]] = get_schedule(client, month, year)
+    schedule: defaultdict[int, list[Event]] = get_schedule(client, month, year)
     gen_data = generate_schedule_feed(schedule, year, month)
     ret_dict.update(gen_data)
 
@@ -147,18 +148,18 @@ def generate_content(client: Client) -> dict[str, str]:
     # date from-to up to 1 month
     # date_from = '2023-09-01'
     # date_to = '2023-09-30'
-    start_dt = datetime.datetime.now(tz=datetime.timezone.utc).astimezone()
+    start_dt = dt.datetime.now(tz=dt.timezone.utc).astimezone()
     start_dt = start_dt.replace(day=1)
-    end_dt = datetime.datetime.now(tz=datetime.timezone.utc).astimezone()
-    end_dt = end_dt.replace(day=28) + datetime.timedelta(days=4)
+    end_dt = dt.datetime.now(tz=dt.timezone.utc).astimezone()
+    end_dt = end_dt.replace(day=28) + dt.timedelta(days=4)
     # subtracting the number of the current day brings us back one month
-    end_dt = end_dt - datetime.timedelta(days=end_dt.day)
+    end_dt = end_dt - dt.timedelta(days=end_dt.day)
     start_dt_str = start_dt.date().strftime("%Y-%m-%d")
     # start_dt_str = str(start_dt.date())
     end_dt_str = end_dt.date().strftime("%Y-%m-%d")
     # end_dt = str(end_dt.date())
     _LOGGER.info("accessing homework: %s %s", start_dt_str, end_dt_str)
-    homework: List[Homework] = get_homework(client, start_dt_str, end_dt_str)  # dates in format %Y-%m-%d
+    homework: list[Homework] = get_homework(client, start_dt_str, end_dt_str)  # dates in format %Y-%m-%d
     gen_data = generate_homework_feed(homework, client)
     ret_dict.update(gen_data)
 
@@ -408,7 +409,7 @@ def add_announcement(feed_gen, data_dict):
     feed_item.pubDate(item_date)
 
 
-def generate_schedule_feed(schedule: DefaultDict[int, List[Event]], year, month):
+def generate_schedule_feed(schedule: defaultdict[int, list[Event]], year, month):
     feed_gen = init_feed_gen(MAIN_URL)
     feed_gen.title("Terminarz")
     feed_gen.description("terminarz")
@@ -423,7 +424,7 @@ def generate_schedule_feed(schedule: DefaultDict[int, List[Event]], year, month)
             #     details = schedule_detail(token, prefix, href)
             #     pprint.pprint(details)
 
-            item_date = datetime.datetime(year, month, int(item.day), tzinfo=datetime.timezone.utc)
+            item_date = dt.datetime(year, month, int(item.day), tzinfo=dt.timezone.utc)
             item_date_str = item_date.strftime("%Y-%m-%d")
 
             data_dict = {
@@ -461,7 +462,7 @@ def add_schedule(feed_gen, data_dict):
     for key, value in description_dict.items():
         if value == "unknown":
             description += f"\n{key}"
-        else:            
+        else:
             description += f"\n{key}: {value}"
     if description:
         description = description[1:]
@@ -481,7 +482,7 @@ Opis:
     feed_item.pubDate(item_date)
 
 
-def generate_homework_feed(homework: List[Homework], token):
+def generate_homework_feed(homework: list[Homework], token):
     feed_gen = init_feed_gen(MAIN_URL)
     feed_gen.title("Prace domowe")
     feed_gen.description("prace domowe")

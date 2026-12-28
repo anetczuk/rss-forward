@@ -8,7 +8,7 @@
 
 import unittest
 
-import datetime
+import datetime as dt
 from rssforward.access.facebookscraper import pub_string_to_date
 
 
@@ -22,8 +22,8 @@ class FacebookScraperTest(unittest.TestCase):
         pass
 
     def test_pub_string_to_date_en_date(self):
-        date: datetime.datetime = pub_string_to_date("July 9")
-        curr_datetime = datetime.datetime.now(tz=datetime.timezone.utc)
+        date: dt.datetime = pub_string_to_date("July 9")
+        curr_datetime = dt.datetime.now(tz=dt.timezone.utc)
         curr_year = curr_datetime.year
         if curr_datetime.month < 7:
             curr_year -= 1
@@ -35,8 +35,8 @@ class FacebookScraperTest(unittest.TestCase):
 
     def test_pub_string_to_date_en_datetime(self):
         # ruff: noqa: RUF001
-        date: datetime.datetime = pub_string_to_date("September 8 at 3:50 PM")
-        curr_datetime = datetime.datetime.now(tz=datetime.timezone.utc)
+        date: dt.datetime = pub_string_to_date("September 8 at 3:50 PM")
+        curr_datetime = dt.datetime.now(tz=dt.timezone.utc)
         curr_year = curr_datetime.year
         if curr_datetime.month < 9 or (curr_datetime.month == 9 and curr_datetime.day < 8):
             curr_year -= 1

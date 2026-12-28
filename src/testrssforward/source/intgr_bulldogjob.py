@@ -23,6 +23,8 @@
 # SOFTWARE.
 #
 
+# ruff: noqa: T201,T203
+
 import contextlib
 
 with contextlib.suppress(ImportError):
@@ -37,6 +39,7 @@ with contextlib.suppress(ImportError):
 
 import sys
 import logging
+import pprint
 
 from rssforward import logger
 from rssforward.source.bulldogjob import BulldogjobOffersProcessor
@@ -54,7 +57,7 @@ def main():
     # print(gen_data)
 
     main_url = "https://bulldogjob.pl/companies/jobs/s/city,Warszawa/skills,C++/order,published,desc"
-       
+
     jobs_processor = BulldogjobOffersProcessor("Bulldog test", "main-url")
 
     offers_links = jobs_processor.get_offers_links(main_url, 20)
@@ -62,16 +65,15 @@ def main():
         _LOGGER.error("FAILED - no offers")
         sys.exit(1)
 
-    import pprint
-    pprint.pprint( offers_links )
+    pprint.pprint(offers_links)
 
     offer = offers_links[0]
     offer_info: JobOfferData = jobs_processor.get_offer_info(offer)
     if not offer_info:
         _LOGGER.error("FAILED - no offer info")
         sys.exit(1)
-    
-    pprint.pprint( offer_info )
+
+    pprint.pprint(offer_info)
 
     desc = offer_info.get_offer_html()
     if not desc:
@@ -82,7 +84,7 @@ def main():
     out_file = "/tmp/bulldogjob.html"
     write_data(out_file, desc)
     print(f"description stored in file://{out_file}")
-    
+
     feed_xml = jobs_processor.get_offers_content(main_url, 2)
     out_file = "/tmp/bulldogjob.xml"
     write_data(out_file, feed_xml)

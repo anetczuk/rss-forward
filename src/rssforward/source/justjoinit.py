@@ -10,19 +10,16 @@
 
 import logging
 from enum import Enum, unique
-import datetime
 
-import pprint
 import json
-import requests
 import re
 from urllib.parse import urljoin, urlparse
+import requests
 
 from bs4 import BeautifulSoup
 
-from rssforward.utils import convert_to_html, stringiso_to_date, escape_html, normalize_string
+from rssforward.utils import stringiso_to_date
 from rssforward.rssgenerator import RSSGenerator
-from rssforward.rss.utils import init_feed_gen, dumps_feed_gen
 from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,10 +69,10 @@ class JustJoinItGenerator(RSSGenerator):
             filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
             _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            
+
             jobs_processor = JustJoinOffersProcessor(filter_label, filter_days)
             content = jobs_processor.get_offers_content(filter_url, filter_items)
-            
+
             ret_dict[outfile] = content
         return ret_dict
 
@@ -85,7 +82,7 @@ class JustJoinOffersProcessor(JobOffersProcessor):
     def __init__(self, label, recent_days=777):
         super().__init__("justjoin.it", label, MAIN_URL, recent_days)
 
-    def get_offers_links(self, items_url, items_num) -> str:
+    def get_offers_links(self, items_url, items_num) -> list[str]:
         return get_offers_links(items_url, items_num)
 
     def get_offer_info(self, offer_url) -> JobOfferData:
@@ -95,31 +92,26 @@ class JustJoinOffersProcessor(JobOffersProcessor):
 # ============================================================
 
 
-def get_offers_links(items_url, items_num) -> str:
+def get_offers_links(items_url: str, items_num) -> list[str]:
     response = requests.get(items_url, headers=HEADERS, timeout=20)
     response.raise_for_status()
-    
+
     soup = BeautifulSoup(response.text, "html.parser")
-    
-    offers = []
-    
+
+    offers: list[str] = []
+
     for link in soup.select("a.offer-card[href]"):
-        href = link["href"]
+        href: str = link["href"]
         offers.append(urljoin(items_url, href))
 
     items_num = min(items_num, len(offers))
-    json_offers_list = offers[0:items_num]
-    return json_offers_list
+    return offers[0:items_num]
 
 
 def get_offer_info(offer_url) -> JobOfferData:
     _LOGGER.info("getting offer details: %s", offer_url)
 
-    response = requests.get(
-        offer_url,
-        headers=HEADERS,
-        timeout=20
-    )
+    response = requests.get(offer_url, headers=HEADERS, timeout=20)
     response.raise_for_status()
 
     soup = BeautifulSoup(response.text, "html.parser")
@@ -133,10 +125,7 @@ def get_offer_info(offer_url) -> JobOfferData:
         try:
             data = json.loads(script.string or script.get_text())
 
-            if isinstance(data, list):
-                items = data
-            else:
-                items = data.get("@graph", [data])
+            items = data if isinstance(data, list) else data.get("@graph", [data])
 
             for item in items:
                 if item.get("@type") != "JobPosting":
@@ -162,9 +151,7 @@ def get_offer_info(offer_url) -> JobOfferData:
                     location = location[0] if location else {}
 
                 address = location.get("address", {})
-                result["location"] = (
-                    address.get("addressLocality", "")
-                )
+                result["location"] = address.get("addressLocality", "")
 
         except (json.JSONDecodeError, AttributeError, TypeError):
             continue
@@ -198,10 +185,7 @@ def extract_salary(page_text: str) -> str | None:
     text = page_text.replace("\xa0", " ").replace("\u202f", " ")
 
     # Normalize whitespace but preserve logical separation.
-    lines = [
-        re.sub(r"\s+", " ", line).strip()
-        for line in text.splitlines()
-    ]
+    lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines()]
 
     text = "\n".join(line for line in lines if line)
 
@@ -222,15 +206,12 @@ def extract_salary(page_text: str) -> str | None:
             per\s+(?:hour|month|year|day)
             (?:\s*[-–—]\s*(?:B2B|UoP))?
         )
-        """,
-        re.IGNORECASE | re.VERBOSE
+        """,  # noqa: RUF001
+        re.IGNORECASE | re.VERBOSE,
     )
 
     # Prefer the dedicated salary section.
-    salary_section = re.search(
-        r"(?im)^\s*Salary\s*$([\s\S]{0,300})",
-        text
-    )
+    salary_section = re.search(r"(?im)^\s*Salary\s*$([\s\S]{0,300})", text)
 
     search_text = salary_section.group(1) if salary_section else text
 
@@ -239,11 +220,7 @@ def extract_salary(page_text: str) -> str | None:
     if not match:
         return None
 
-    return re.sub(
-        r"\s+",
-        " ",
-        match.group(0)
-    ).strip()
+    return re.sub(r"\s+", " ", match.group(0)).strip()
 
 
 # ============================================================

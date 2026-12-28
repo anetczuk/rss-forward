@@ -11,22 +11,17 @@
 import logging
 import time
 from enum import Enum, unique
-import datetime
-import pprint
 
 import random
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
-from feedgen.feed import FeedGenerator
 
-from rssforward.utils import stringisoauto_to_date, escape_html, normalize_string
+from rssforward.utils import stringisoauto_to_date
 from rssforward.rssgenerator import RSSGenerator
-from rssforward.rss.utils import init_feed_gen, dumps_feed_gen, add_data_to_feed
 from rssforward.source.utils.react import extract_data_dict, get_nested_dict
 from rssforward.source.utils.htmlbuild import convert_line, convert_list, convert_title, convert_content
 from rssforward.source.utils.selenium import selenium_get_content
-from typing import Any
 from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
 
 _LOGGER = logging.getLogger(__name__)
@@ -71,10 +66,10 @@ class PracujPlGenerator(RSSGenerator):
             filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
             _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            
+
             jobs_processor = PracujPlOffersProcessor(filter_label, filter_days)
             content = jobs_processor.get_offers_content(filter_url, filter_items)
-            
+
             ret_dict[outfile] = content
         return ret_dict
 
@@ -84,7 +79,7 @@ class PracujPlOffersProcessor(JobOffersProcessor):
     def __init__(self, label, recent_days=777):
         super().__init__("pracuj.pl", label, MAIN_URL, recent_days)
 
-    def get_offers_links(self, items_url, items_num) -> str:
+    def get_offers_links(self, items_url, items_num) -> list[str]:
         return get_offers_links(items_url, items_num)
 
     def get_offer_info(self, offer_url) -> JobOfferData:
@@ -94,7 +89,7 @@ class PracujPlOffersProcessor(JobOffersProcessor):
 # ============================================================
 
 
-def get_offers_links(items_url, items_num) -> str:
+def get_offers_links(items_url: str, items_num) -> list[str]:
     _LOGGER.info("accessing offers list: %s", items_url)
     response_text: str = selenium_get_content(items_url)
     if not response_text:
@@ -105,18 +100,16 @@ def get_offers_links(items_url, items_num) -> str:
 
     offers_links_list = soup.select('a[data-test*="link-offer"]')
 
-    full_list = []
+    full_list: list[str] = []
     for offer_item in offers_links_list:
         offer_url = offer_item["href"]
-        full_url = urljoin(items_url, offer_url)
+        full_url: str = urljoin(items_url, offer_url)
         if full_url in full_list:
             continue
         full_list.append(full_url)
 
     items_num = min(items_num, len(full_list))
-    offers_links_tags = full_list[0:items_num]
-
-    return offers_links_tags
+    return full_list[0:items_num]
 
 
 def get_offer_info(offer_url) -> JobOfferData:

@@ -10,7 +10,7 @@
 
 import logging
 import time
-import datetime
+import datetime as dt
 
 import random
 from urllib.parse import urljoin
@@ -180,7 +180,7 @@ def extract_news_data(news_url=None, content=None):
     item_desc = normalize_string(item_desc)
     # item_desc = convert_to_html(item_desc)
 
-    utc_dt = datetime.datetime.now(datetime.timezone.utc)
+    utc_dt = dt.datetime.now(dt.timezone.utc)
     item_date = utc_dt.astimezone()
 
     return {

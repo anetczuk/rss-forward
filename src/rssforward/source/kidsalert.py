@@ -9,7 +9,7 @@
 # pylint: disable=E0401 (import-error)
 
 import logging
-import datetime
+import datetime as dt
 import random
 import time
 
@@ -120,7 +120,7 @@ def extract_news_data(item_url=None, content=None):
     title_text = data_dict["title"]
 
     created_text = data_dict["created"]
-    utc_dt = datetime.datetime.fromisoformat(created_text)
+    utc_dt = dt.datetime.fromisoformat(created_text)
     item_date = utc_dt.astimezone()
 
     content_text = data_dict["content"]

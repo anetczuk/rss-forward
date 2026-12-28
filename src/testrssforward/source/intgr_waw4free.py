@@ -59,7 +59,8 @@ def main():
     # grab_by_generator()
 
     offers_content = get_content(1)
-    # offers_content = get_content_from_links(["https://waw4free.pl/informacja-2625-plan-na-aktywny-weekend-17-18-pazdziernika"])
+    # url = "https://waw4free.pl/informacja-2625-plan-na-aktywny-weekend-17-18-pazdziernika"
+    # offers_content = get_content_from_links([url])
     if not offers_content:
         _LOGGER.error("FAILED")
         sys.exit(1)

@@ -7,7 +7,7 @@
 #
 
 import logging
-import datetime
+import datetime as dt
 from enum import Enum, unique
 
 from rssforward.utils import convert_to_html
@@ -93,7 +93,7 @@ def add_entry(feed_gen, data_dict, channel_name):
     feed_item.content(item_content)
 
     # fill publish date
-    item_date = datetime.datetime.fromisoformat(data_dict["published"])
+    item_date = dt.datetime.fromisoformat(data_dict["published"])
 
     feed_item.pubDate(item_date)
 

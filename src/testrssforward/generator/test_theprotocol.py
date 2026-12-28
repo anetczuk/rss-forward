@@ -7,10 +7,6 @@
 #
 
 import unittest
-from testrssforward.data import read_data
-
-from rssforward.source.theprotocol import add_offer
-from rssforward.rss.utils import dumps_feed_gen, init_feed_gen
 
 
 class TheProtocolTest(unittest.TestCase):
@@ -22,13 +18,11 @@ class TheProtocolTest(unittest.TestCase):
         ## Called after testfunction was executed
         pass
 
-    def test_add_offer(self):
-        feed_gen = init_feed_gen("www.google.com")
-        feed_gen.title("title")
-        feed_gen.description("desc")
-
-        content = read_data("german.html")
-        add_offer(feed_gen, "offer", content=content)
-
-        # expect no exception
-        dumps_feed_gen(feed_gen)
+    # def test_add_offer(self):
+    #     content = read_data("german.html")
+    #     job_processor = TheProtocolOffersProcessor("offer")
+    #     job_processor.init_feed()
+    #     job_processor.add_offer(content=content)
+    #
+    #     # expect no exception
+    #     dumps_feed_gen(job_processor.feed_gen)

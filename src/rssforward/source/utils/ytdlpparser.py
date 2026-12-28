@@ -22,7 +22,7 @@
 #
 
 import logging
-import datetime
+import datetime as dt
 from typing import Any
 
 from xml.sax.saxutils import escape  # nosec
@@ -228,7 +228,7 @@ def reduce_entry_info(item):
 
 # output string, in format '2014-05-24T20:50:40+00:00'
 def epoch_to_datetime(epoch_value):
-    date_time = datetime.datetime.fromtimestamp(epoch_value, tz=datetime.timezone.utc)
+    date_time = dt.datetime.fromtimestamp(epoch_value, tz=dt.timezone.utc)
     return date_time.isoformat()
 
 
@@ -237,8 +237,8 @@ def epoch_to_datetime(epoch_value):
 def num_date_to_datetime(num_date):
     if num_date is None:
         return None
-    date_time = datetime.datetime.strptime(num_date, "%Y%m%d")
-    date_time = date_time.replace(tzinfo=datetime.timezone.utc)
+    date_time = dt.datetime.strptime(num_date, "%Y%m%d")
+    date_time = date_time.replace(tzinfo=dt.timezone.utc)
     # return utils.format_datetime(date_time)
     return date_time.isoformat()
 

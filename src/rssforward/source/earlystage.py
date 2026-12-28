@@ -7,7 +7,7 @@
 #
 
 import logging
-import datetime
+import datetime as dt
 
 from rssforward.utils import convert_to_html, string_to_date, add_timezone, calculate_dict_hash, string_to_date_general
 from rssforward.rssgenerator import RSSGenerator
@@ -293,10 +293,10 @@ def generate_grades_feed(grades):
         month = grade_desc.get("month")
         year = grade_desc.get("year")
         # grade_month = grade_desc.get("lesson", {}).get("date")
-        grade_date = datetime.datetime(year=year, month=month, day=1, tzinfo=datetime.timezone.utc).date()
+        grade_date = dt.datetime(year=year, month=month, day=1, tzinfo=dt.timezone.utc).date()
         grade_date_str = grade_date.strftime("%Y-%m-%d")
 
-        grade_datetime = datetime.datetime(year=year, month=month, day=1, tzinfo=datetime.timezone.utc)
+        grade_datetime = dt.datetime(year=year, month=month, day=1, tzinfo=dt.timezone.utc)
         grade_datetime = add_timezone(grade_datetime)
         grade = item.get("grades", {}).get("_gradeFormat")
         grade_points = item.get("points")

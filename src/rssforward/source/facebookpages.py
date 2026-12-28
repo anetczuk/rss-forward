@@ -10,7 +10,7 @@
 
 import logging
 from enum import Enum, unique
-import datetime
+import datetime as dt
 
 from feedgen.feed import FeedGenerator
 
@@ -101,7 +101,7 @@ def convert_item_data(page_title, post_details, html_out_path=None):
     item_id = post_details["id"]
     pub_date = post_details["pub_date"]
     if pub_date is None:
-        utc_dt = datetime.datetime.now(datetime.timezone.utc)
+        utc_dt = dt.datetime.now(dt.timezone.utc)
         pub_date = utc_dt.astimezone()
 
     # fill description

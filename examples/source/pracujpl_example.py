@@ -23,9 +23,8 @@ import os
 import logging
 
 from rssforward import logger
-from rssforward.source.pracujpl import get_generator, add_offer
+from rssforward.source.pracujpl import get_generator
 from rssforward.utils import write_data
-from rssforward.rss.utils import init_feed_gen
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,18 +55,6 @@ def main():
         os.makedirs(feed_dir, exist_ok=True)
         _LOGGER.info("writing content to file: %s", feed_path)
         write_data(feed_path, content)
-
-    # ======================================
-
-    feed_gen = init_feed_gen("pracuj.pl")
-    feed_gen.title("offer feed")
-    feed_gen.description("nice offers")
-
-    offer_url = "https://www.pracuj.pl/praca/embedded-application-developer-digital-experience-platform-warszawa,oferta,1003409341"  # pylint: disable=C0301
-    out_path = os.path.join("/tmp", "rss-forward", "pracujpl", "offer.html")  # nosec
-    html_dir = os.path.dirname(out_path)
-    os.makedirs(html_dir, exist_ok=True)
-    add_offer(feed_gen, "the offer", offer_url, html_out_path=out_path)
 
 
 if __name__ == "__main__":

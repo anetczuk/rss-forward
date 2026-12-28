@@ -11,9 +11,8 @@
 
 import logging
 import time
-import datetime
+import datetime as dt
 import locale
-import os
 
 from pathlib import Path
 
@@ -23,7 +22,7 @@ from contextlib import contextmanager
 import selenium.common
 from selenium import webdriver
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
 from rssforward.utils import add_timezone, calculate_str_hash
@@ -322,26 +321,25 @@ class FacebookScraper:
 
         self.title = self.driver.title
 
-        self._store_screenshot("/tmp/facebook/01_after_open.png")
+        self._store_screenshot("/tmp/facebook/01_after_open.png")  # nosec
         self._accept_cookies()
-        self._store_screenshot("/tmp/facebook/02_after_cookies.png")
+        self._store_screenshot("/tmp/facebook/02_after_cookies.png")  # nosec
         self._close_login_popup()
-        self._store_screenshot("/tmp/facebook/03_after_login.png")
+        self._store_screenshot("/tmp/facebook/03_after_login.png")  # nosec
         self._hide_login_bar()
-        self._store_screenshot("/tmp/facebook/04_after_hide_bar.png")
+        self._store_screenshot("/tmp/facebook/04_after_hide_bar.png")  # nosec
 
         # article_list = self.driver.find_elements(By.CSS_SELECTOR, "div[data-pagelet]")
         try:
             _LOGGER.info("waiting for articles")
-            article_list = WebDriverWait(self.driver, 5).until(
-                EC.presence_of_all_elements_located(
-                    (By.CSS_SELECTOR, "div[data-pagelet^='TimelineFeedUnit_']")
-                )
+            return WebDriverWait(self.driver, 5).until(
+                expected_conditions.presence_of_all_elements_located(
+                    (By.CSS_SELECTOR, "div[data-pagelet^='TimelineFeedUnit_']"),
+                ),
             )
-            return article_list
 
         except selenium.common.exceptions.TimeoutException:
-            screenshot_path = "/tmp/facebook/05_articles.png"
+            screenshot_path = "/tmp/facebook/05_articles.png"  # nosec
             _LOGGER.error("could not find posts - screenshot taken: %s", screenshot_path)
             self._store_screenshot(screenshot_path)
             return []
@@ -355,34 +353,38 @@ class FacebookScraper:
             #     ))
             # )
 
-            _error_message = self.driver.find_elements(
-                By.XPATH,
-                "//*[contains(text(), \"The page isn't available right now\")]"
-            )
+            # _error_message =
+            self.driver.find_elements(By.XPATH, '//*[contains(text(), "The page isn\'t available right now")]')
 
         except selenium.common.exceptions.TimeoutException:
             return False
-    
+
         _LOGGER.warning("Facebook page is unavailable")
         # return True
 
         ## clicking reload button
         try:
             reload_button = WebDriverWait(self.driver, 5).until(
-                EC.element_to_be_clickable((
-                    By.XPATH,
-                    "//*[self::button or self::a][.//text()[contains(., 'Reload page')] or contains(text(), 'Reload page')]"
-                ))
+                expected_conditions.element_to_be_clickable(
+                    (
+                        By.XPATH,
+                        (
+                            "//*[self::button or self::a][.//text()[contains(., 'Reload page')] "
+                            "or contains(text(), 'Reload page')]"
+                        ),
+                    ),
+                ),
             )
-        
+
             reload_button.click()
             _LOGGER.info("clicked Facebook reload button")
-        
-            return True
-        
+
         except selenium.common.exceptions.TimeoutException:
             _LOGGER.warning("could not find Facebook reload button")
             return True
+
+        # completed
+        return True
 
     def _store_screenshot(self, screenshot_path: str):
         path = Path(screenshot_path)
@@ -413,19 +415,18 @@ class FacebookScraper:
 
     def _click_item(self, element, timeout=5, retries=3):
         wait = WebDriverWait(self.driver, timeout)
-    
+
         for attempt in range(retries):
             try:
                 wait.until(lambda _: element.is_displayed() and element.is_enabled())
-    
+
                 self.driver.execute_script(
                     "arguments[0].scrollIntoView({block: 'center'});",
                     element,
                 )
-    
+
                 element.click()
-                return True
-    
+
             except selenium.common.exceptions.TimeoutException:
                 _LOGGER.warning(
                     "click timeout (attempt %d/%d): %s",
@@ -433,13 +434,11 @@ class FacebookScraper:
                     retries,
                     element,
                 )
-    
+
                 if attempt == retries - 1:
-                    self._store_screenshot(
-                        "/tmp/facebook/click_intercepted.png"
-                    )  # nosec
+                    self._store_screenshot("/tmp/facebook/click_intercepted.png")  # nosec
                     raise
-    
+
                 time.sleep(0.5)
 
             except selenium.common.exceptions.ElementClickInterceptedException:
@@ -449,19 +448,21 @@ class FacebookScraper:
                     retries,
                     element,
                 )
-    
+
                 if attempt == retries - 1:
-                    self._store_screenshot(
-                        "/tmp/facebook/click_intercepted.png"
-                    )  # nosec
+                    self._store_screenshot("/tmp/facebook/click_intercepted.png")  # nosec
                     raise
-    
+
                 time.sleep(0.5)
-    
+
             except selenium.common.exceptions.StaleElementReferenceException:
                 _LOGGER.debug("element became stale, retrying")
                 time.sleep(0.5)
-    
+
+            else:
+                # completed
+                return True
+
         return False
 
     def _take_screenshot(self, screenshot_id):
@@ -486,7 +487,7 @@ class FacebookScraper:
                     _LOGGER.debug("login popup items not found")
                     return
 
-                for close_element in close_button_list:  
+                for close_element in close_button_list:
                     # button_items = item.find_elements(By.TAG_NAME, "i")
                     # if not button_items:
                     #     _LOGGER.warning("could not close login popup")
@@ -494,15 +495,13 @@ class FacebookScraper:
                     #     break
                     # button = button_items[0]
                     if not close_element.is_displayed():
-                        continue    
-               
-                    wait.until(
-                        EC.element_to_be_clickable(close_element)
-                    )
-                
+                        continue
+
+                    wait.until(expected_conditions.element_to_be_clickable(close_element))
+
                     close_element.click()
                     return
-                
+
                 _LOGGER.debug("waiting for login popup close button")
                 time.sleep(1.0)
 
@@ -524,24 +523,24 @@ class FacebookScraper:
 ## datetime format fields:
 ##        https://docs.python.org/3/library/datetime.html#strftime-strptime-behavior
 ##
-def pub_string_to_date(pub_text) -> datetime.datetime:
+def pub_string_to_date(pub_text) -> dt.datetime:
     with setlocale("C"):
         ## try to parse date in format "<days number>d", eg. "5d"
         if len(pub_text) <= 3 and pub_text.endswith("d"):
             suffix = pub_text.index("d")
             num_day = int(pub_text[:suffix])
-            today_date = datetime.datetime.now(tz=datetime.timezone.utc).astimezone()
-            midnight = datetime.datetime.combine(today_date, datetime.time())
-            midnight = midnight - datetime.timedelta(days=num_day)
+            today_date = dt.datetime.now(tz=dt.timezone.utc).astimezone()
+            midnight = dt.datetime.combine(today_date, dt.time())
+            midnight = midnight - dt.timedelta(days=num_day)
             return add_timezone(midnight)
 
         ## try to parse date in format
         ## "<month name> <day number> at <hour_number>:<min_number> {AM|PM}", eg. "September 8 at 3:50 PM"
         try:
             item_date = None
-            item_date = datetime.datetime.strptime(pub_text, "%B %d at %I:%M %p")
+            item_date = dt.datetime.strptime(pub_text, "%B %d at %I:%M %p")
             ## set current year
-            now_date = datetime.datetime.now(tz=datetime.timezone.utc).astimezone()
+            now_date = dt.datetime.now(tz=dt.timezone.utc).astimezone()
             now_timezone = now_date.tzinfo
             item_date = item_date.replace(year=now_date.year, tzinfo=now_timezone)
             if item_date > now_date:
@@ -558,9 +557,9 @@ def pub_string_to_date(pub_text) -> datetime.datetime:
         ## try to parse date in format "<month name> <day number>", eg. "July 9"
         try:
             item_date = None
-            item_date = datetime.datetime.strptime(pub_text, "%B %d")
+            item_date = dt.datetime.strptime(pub_text, "%B %d")
             ## set current year
-            now_date = datetime.datetime.now(tz=datetime.timezone.utc).astimezone()
+            now_date = dt.datetime.now(tz=dt.timezone.utc).astimezone()
             now_timezone = now_date.tzinfo
             item_date = item_date.replace(year=now_date.year, tzinfo=now_timezone)
             if item_date > now_date:

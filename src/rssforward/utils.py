@@ -8,7 +8,7 @@
 
 import os
 import logging
-import datetime
+import datetime as dt
 from collections.abc import Iterable
 import hashlib
 import re
@@ -41,11 +41,11 @@ def read_recent_date():
 
 
 def get_recent_date():
-    now_datetime = datetime.datetime.now(tz=datetime.timezone.utc).astimezone()
+    now_datetime = dt.datetime.now(tz=dt.timezone.utc).astimezone()
     today_date = now_datetime.date()
-    midnight = datetime.datetime.combine(today_date, datetime.time())
+    midnight = dt.datetime.combine(today_date, dt.time())
     # move back 1 day to prevent short time window where data could be skipped
-    midnight = midnight - datetime.timedelta(days=1)
+    midnight = midnight - dt.timedelta(days=1)
     now_timezone = now_datetime.tzinfo
     return midnight.replace(tzinfo=now_timezone)
 
@@ -56,45 +56,45 @@ def save_recent_date(recent_datetime):
     rssforward.persist.store_object_simple(recent_datetime, recentdate_path)
 
 
-def string_to_date_general(date_string) -> datetime.datetime:
+def string_to_date_general(date_string) -> dt.datetime:
     try:
         return string_to_date(date_string)
     except ValueError:
         pass
 
     try:
-        datetime_obj = datetime.datetime.fromisoformat(date_string)
+        datetime_obj = dt.datetime.fromisoformat(date_string)
         return add_timezone(datetime_obj)
     except ValueError:
         _LOGGER.error("unable to convert string '%s' to datetime", date_string)
         raise
 
 
-def timestamp_to_date(timestamp) -> datetime.datetime:
-    item_date = datetime.datetime.fromtimestamp(timestamp, tz=datetime.timezone.utc)
+def timestamp_to_date(timestamp) -> dt.datetime:
+    item_date = dt.datetime.fromtimestamp(timestamp, tz=dt.timezone.utc)
     tz_info = pytz.timezone("Europe/Warsaw")
     return item_date.astimezone(tz=tz_info)
 
 
 # iso format: '2024-06-04T14:23:41Z'
-def stringiso_to_date(datetime_string) -> datetime.datetime:
+def stringiso_to_date(datetime_string) -> dt.datetime:
     ## already with timezone information
-    return datetime.datetime.fromisoformat(datetime_string)
+    return dt.datetime.fromisoformat(datetime_string)
 
 
 # handled format: 2024-06-04T14:23:41.077Z
-def stringiso2_to_date(datetime_string) -> datetime.datetime:
-    item_date = datetime.datetime.strptime(datetime_string, "%Y-%m-%dT%H:%M:%SZ")
+def stringiso2_to_date(datetime_string) -> dt.datetime:
+    item_date = dt.datetime.strptime(datetime_string, "%Y-%m-%dT%H:%M:%SZ")
     return add_timezone(item_date)
 
 
 # handled format: 2024-06-04T14:23:41.077Z
-def stringisoz_to_date(datetime_string) -> datetime.datetime:
-    item_date = datetime.datetime.strptime(datetime_string, "%Y-%m-%dT%H:%M:%S.%fZ")
+def stringisoz_to_date(datetime_string) -> dt.datetime:
+    item_date = dt.datetime.strptime(datetime_string, "%Y-%m-%dT%H:%M:%S.%fZ")
     return add_timezone(item_date)
 
 
-def stringisoauto_to_date(datetime_string) -> datetime.datetime:
+def stringisoauto_to_date(datetime_string) -> dt.datetime:
     try:
         return stringiso2_to_date(datetime_string)
     except ValueError:
@@ -106,29 +106,29 @@ def stringisoauto_to_date(datetime_string) -> datetime.datetime:
     return stringiso_to_date(datetime_string)
 
 
-def string_to_date(date_string) -> datetime.datetime:
-    item_date = datetime.datetime.strptime(date_string, "%Y-%m-%d")
+def string_to_date(date_string) -> dt.datetime:
+    item_date = dt.datetime.strptime(date_string, "%Y-%m-%d")
     return add_timezone(item_date)
 
 
-def string2_to_date(date_string) -> datetime.datetime:
-    item_date = datetime.datetime.strptime(date_string, "%d.%m.%Y")
+def string2_to_date(date_string) -> dt.datetime:
+    item_date = dt.datetime.strptime(date_string, "%d.%m.%Y")
     return add_timezone(item_date)
 
 
-def string_to_datetime(datetime_string) -> datetime.datetime:
-    item_date = datetime.datetime.strptime(datetime_string, "%Y-%m-%d %H:%M:%S")
+def string_to_datetime(datetime_string) -> dt.datetime:
+    item_date = dt.datetime.strptime(datetime_string, "%Y-%m-%d %H:%M:%S")
     return add_timezone(item_date)
 
 
-def string_to_datetime_hm(datetime_string) -> datetime.datetime:
-    item_date = datetime.datetime.strptime(datetime_string, "%Y-%m-%d %H:%M")
+def string_to_datetime_hm(datetime_string) -> dt.datetime:
+    item_date = dt.datetime.strptime(datetime_string, "%Y-%m-%d %H:%M")
     return add_timezone(item_date)
 
 
-def add_timezone(dt: datetime.datetime) -> datetime.datetime:
+def add_timezone(date_time_obj: dt.datetime) -> dt.datetime:
     tz_info = pytz.timezone("Europe/Warsaw")
-    return tz_info.localize(dt)
+    return tz_info.localize(date_time_obj)
 
 
 def convert_to_html(content: str, *, preserve_newline=False) -> str:

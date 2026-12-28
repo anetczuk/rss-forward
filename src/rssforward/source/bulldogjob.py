@@ -11,24 +11,18 @@
 import logging
 import time
 from enum import Enum, unique
-import datetime
-
-from abc import ABC, abstractmethod
 
 import random
-import pprint
 import json
-import requests
-from urllib.parse import urljoin
 import re
+from urllib.parse import urljoin
+import requests
 
 from bs4 import BeautifulSoup
 
-from rssforward.utils import convert_to_html, string_to_date, escape_html, normalize_string, stringiso_to_date
+from rssforward.utils import stringiso_to_date
 from rssforward.rssgenerator import RSSGenerator
-from rssforward.rss.utils import init_feed_gen, dumps_feed_gen
 from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
-
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,7 +30,7 @@ _LOGGER = logging.getLogger(__name__)
 MAIN_URL = "https://bulldogjob.pl/"
 
 
-HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/116.0"}  
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/116.0"}
 
 
 @unique
@@ -74,7 +68,7 @@ class BullDogJobGenerator(RSSGenerator):
             filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
             _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            
+
             jobs_processor = BulldogjobOffersProcessor(filter_label, filter_days)
             content = jobs_processor.get_offers_content(filter_url, filter_items)
 
@@ -87,7 +81,7 @@ class BulldogjobOffersProcessor(JobOffersProcessor):
     def __init__(self, label, recent_days=777):
         super().__init__("bulldogjob.pl", label, MAIN_URL, recent_days)
 
-    def get_offers_links(self, items_url, items_num) -> str:
+    def get_offers_links(self, items_url, items_num) -> list[str]:
         return get_offers_links(items_url, items_num)
 
     def get_offer_info(self, offer_url) -> JobOfferData:
@@ -97,37 +91,32 @@ class BulldogjobOffersProcessor(JobOffersProcessor):
 # ============================================================
 
 
-def get_offers_links(items_url, items_num) -> str:
+def get_offers_links(items_url: str, items_num) -> list[str]:
     response = requests.get(items_url, headers=HEADERS, timeout=20)
     # response.raise_for_status()
-    
+
     if response.status_code not in (200, 204):
         message = f"unable to get data: {response.status_code}"
         raise RuntimeError(message)
-    
+
     soup = BeautifulSoup(response.text, "html.parser")
-    
-    offers_content_list = []
-    
+
+    offers_content_list: list[str] = []
+
     for link in soup.find_all("a", href=True):
-        href = link["href"]
+        href: str = link["href"]
         if "/companies/jobs/" in href and href != items_url:
-            full_url = urljoin(items_url, href)
+            full_url: str = urljoin(items_url, href)
             offers_content_list.append(full_url)
-    
+
     items_num = min(items_num, len(offers_content_list))
-    offers_content_tags = offers_content_list[0:items_num]
-    return offers_content_tags
+    return offers_content_list[0:items_num]
 
 
 def get_offer_info(offer_url) -> JobOfferData:
     _LOGGER.info("getting offer details: %s", offer_url)
 
-    response = requests.get(
-        offer_url,
-        headers=HEADERS,
-        timeout=20
-    )
+    response = requests.get(offer_url, headers=HEADERS, timeout=20)
     response.raise_for_status()
 
     soup = BeautifulSoup(response.text, "html.parser")
@@ -145,10 +134,7 @@ def get_offer_info(offer_url) -> JobOfferData:
         except (json.JSONDecodeError, AttributeError, TypeError):
             continue
 
-        if isinstance(data, list):
-            items = data
-        else:
-            items = data.get("@graph", [data])
+        items = data if isinstance(data, list) else data.get("@graph", [data])
 
         for item in items:
             item_job = item["props"]["pageProps"]["data"]["job"]
@@ -185,9 +171,9 @@ def extract_salary(page_text: str) -> str | None:
     pattern = re.compile(
         r"(?:From\s*)?"
         r"(\d[\d\s.,]*)"
-        r"(?:\s*[-–—]\s*(\d[\d\s.,]*))?"
-        r"\s*(PLN|EUR|USD|GBP)\b",
-        re.IGNORECASE
+        r"(?:\s*[-–—]\s*(\d[\d\s.,]*))?"  # noqa: RUF001
+        r"\s*(PLN|EUR|USD|GBP)\b",  # pylint: disable=W1404
+        re.IGNORECASE,
     )
 
     match = pattern.search(page_text)
@@ -199,19 +185,12 @@ def extract_salary(page_text: str) -> str | None:
         return int(re.sub(r"\D", "", value))
 
     min_amount = parse_amount(match.group(1))
-    max_amount = (
-        parse_amount(match.group(2))
-        if match.group(2)
-        else None
-    )
+    max_amount = parse_amount(match.group(2)) if match.group(2) else None
 
     currency = match.group(3).upper()
 
     # Search context before and after the salary
-    salary_context = page_text[
-        max(0, match.start() - 100):
-        match.end() + 150
-    ].lower()
+    salary_context = page_text[max(0, match.start() - 100) : match.end() + 150].lower()
 
     period = "unknown-period"
     if any(word in salary_context for word in ("month", "miesiąc")):
@@ -224,9 +203,7 @@ def extract_salary(page_text: str) -> str | None:
     contract = "unknown-contract"
     if any(word in salary_context for word in ("employment contract", "umowa o pracę")):
         contract = "Employment contract"
-    elif "b2b" in salary_context:
-        contract = "B2B"
-    elif "+ vat" in salary_context:
+    elif any(word in salary_context for word in ("b2b", "+ vat")):
         contract = "B2B"
 
     vat = "net + VAT" if "+ vat" in salary_context else None

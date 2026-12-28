@@ -10,7 +10,7 @@
 
 import logging
 import time
-import datetime
+import datetime as dt
 
 import random
 from urllib.parse import urljoin
@@ -106,7 +106,7 @@ def get_news_links(posts_num, *, throw=True, raw_output=None):
                 space_index = news_date.index(" ")
                 news_date = news_date[:space_index]
             else:
-                now_time = datetime.datetime.now().astimezone()
+                now_time = dt.datetime.now().astimezone()
                 news_date = now_time.strftime("%d.%m.%Y")
 
             full_list.append((full_url, news_date))

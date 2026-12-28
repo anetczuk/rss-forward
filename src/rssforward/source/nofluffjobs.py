@@ -10,25 +10,14 @@
 
 import logging
 from enum import Enum, unique
-import datetime
-from typing import Any
 
 import json
 import requests
-from urllib.parse import urlparse
-import pprint
 
 from bs4 import BeautifulSoup
 
-from feedgen.feed import FeedGenerator
-
-from rssforward.utils import (
-    timestamp_to_date,
-    write_data,
-)
-from rssforward.utils import convert_to_html, stringiso_to_date, escape_html, normalize_string, string_to_date
+from rssforward.utils import timestamp_to_date
 from rssforward.rssgenerator import RSSGenerator
-from rssforward.rss.utils import init_feed_gen, dumps_feed_gen, add_data_to_feed
 from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,7 +67,7 @@ class NoFluffJobsGenerator(RSSGenerator):
 
             jobs_processor = NoFluffJobsOffersProcessor(filter_label, filter_days)
             content = jobs_processor.get_offers_content(filter_url, filter_items)
-            
+
             ret_dict[outfile] = content
         return ret_dict
 
@@ -88,7 +77,7 @@ class NoFluffJobsOffersProcessor(JobOffersProcessor):
     def __init__(self, label, recent_days=777):
         super().__init__("NoFluffJobs", label, MAIN_URL, recent_days)
 
-    def get_offers_links(self, items_url, items_num) -> str:
+    def get_offers_links(self, items_url, items_num) -> list[str]:
         return get_offers_links(items_url, items_num)
 
     def get_offer_info(self, offer_url) -> JobOfferData:
@@ -98,7 +87,7 @@ class NoFluffJobsOffersProcessor(JobOffersProcessor):
 # ============================================================
 
 
-def get_offers_links(items_url, items_num) -> str:
+def get_offers_links(items_url, items_num) -> list[str]:
     # sleep_random(4)
     _LOGGER.info("getting offers list from: %s", items_url)
     response = requests.get(items_url, headers=HEADERS, timeout=10)
@@ -122,7 +111,7 @@ def get_offers_links(items_url, items_num) -> str:
         try:
             data_dict = json.loads(content)
 
-            for _data_key, data_subdict in data_dict.items():
+            for data_subdict in data_dict.values():
                 if not isinstance(data_subdict, dict):
                     continue
                 postings_list = data_subdict.get("postings", [])
@@ -134,25 +123,20 @@ def get_offers_links(items_url, items_num) -> str:
                     for posting in postings_list
                     if posting.get("url")
                 ]
-                
+
                 all_postings.extend(url_list)
 
         except (json.JSONDecodeError, TypeError):
             continue
 
     recent_items = min(items_num, len(all_postings))
-    offers_links_list = all_postings[-recent_items:]
-    return offers_links_list
+    return all_postings[-recent_items:]
 
 
 def get_offer_info(offer_url) -> JobOfferData:
     _LOGGER.info("getting offer details: %s", offer_url)
 
-    response = requests.get(
-        offer_url,
-        headers=HEADERS,
-        timeout=20
-    )
+    response = requests.get(offer_url, headers=HEADERS, timeout=20)
     response.raise_for_status()
 
     soup = BeautifulSoup(response.text, "html.parser")
@@ -177,39 +161,18 @@ def get_offer_info(offer_url) -> JobOfferData:
 
         return ""
 
-    def format_salary(value):
-        if not value:
-            return ""
-        if not isinstance(value, dict):
-            return as_string(value)
-
-        currency = value.get("currency", "")
-        minimum = value.get("minValue", "")
-        maximum = value.get("maxValue", "")
-
-        if minimum and maximum:
-            return f"{minimum}-{maximum} {currency}"
-
-        value_dict = value.get("value", {})
-        amount = value_dict.get("value")
-        unit = value_dict.get("unitText")
-        return f"{amount} {currency}/{unit}"
-
     ## old approach: using "application/ld+json" and checking for @type == JobPosting
-    for script in soup.find_all("script", type="application/json"):
+    for script in soup.find_all("script", type="application/json"):  # pylint: disable=R1702
         try:
             data = json.loads(script.string or script.get_text())
 
         except (json.JSONDecodeError, AttributeError, TypeError):
             continue
 
-        if isinstance(data, list):
-            items = data
-        else:
-            items = data.get("@graph", [data])
+        items = data if isinstance(data, list) else data.get("@graph", [data])
 
         for item in items:
-            for _item_key, item_data in item.items():
+            for item_data in item.values():
                 try:
                     if "posted" not in item_data:
                         continue
@@ -226,7 +189,7 @@ def get_offer_info(offer_url) -> JobOfferData:
                 result["id"] = f"""{item_data["id"]}_{data_posted}"""
                 result["title"] = item_data["title"]
                 result["company"] = item_data["company"]["name"]
-                result["date_posted"] = str( post_date.date() )
+                result["date_posted"] = str(post_date.date())
                 result.posted_datetime = post_date
 
                 specs = item_data["specs"]
@@ -236,7 +199,7 @@ def get_offer_info(offer_url) -> JobOfferData:
                     result.add_description("Responsibilities", daily_tasks)
                 result.add_description("Requirements", item_data["requirements"]["description"])
                 result.add_description("Description", item_data["details"]["description"])
-                
+
                 benefits = item_data["benefits"]["benefits"]
                 benefits = "</br>\n".join(benefits)
                 result.add_description("Benefits", benefits)

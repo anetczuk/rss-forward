@@ -11,17 +11,14 @@
 import logging
 import time
 from enum import Enum, unique
-import datetime
-import pprint
 
 import random
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from rssforward.utils import convert_to_html, stringisoauto_to_date, escape_html, normalize_string
+from rssforward.utils import stringisoauto_to_date
 from rssforward.rssgenerator import RSSGenerator
-from rssforward.rss.utils import init_feed_gen, dumps_feed_gen, add_data_to_feed
 from rssforward.source.utils.react import extract_data_dict, get_nested_dict
 from rssforward.source.utils.htmlbuild import convert_line, convert_list
 from rssforward.source.utils.selenium import selenium_get_content
@@ -68,10 +65,10 @@ class TheProtocolGenerator(RSSGenerator):
             filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
             _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            
+
             jobs_processor = TheProtocolOffersProcessor(filter_label, filter_days)
             content = jobs_processor.get_offers_content(filter_url, filter_items)
-            
+
             ret_dict[outfile] = content
         return ret_dict
 
@@ -81,7 +78,7 @@ class TheProtocolOffersProcessor(JobOffersProcessor):
     def __init__(self, label, recent_days=777):
         super().__init__("theprotocol.it", label, MAIN_URL, recent_days)
 
-    def get_offers_links(self, items_url, items_num) -> str:
+    def get_offers_links(self, items_url, items_num) -> list[str]:
         return get_offers_links(items_url, items_num)
 
     def get_offer_info(self, offer_url) -> JobOfferData:
@@ -91,7 +88,7 @@ class TheProtocolOffersProcessor(JobOffersProcessor):
 # ============================================================
 
 
-def get_offers_links(items_url, items_num) -> str:
+def get_offers_links(items_url: str, items_num) -> list[str]:
     _LOGGER.info("accessing offers list: %s", items_url)
     response_text: str = selenium_get_content(items_url)
     if not response_text:
@@ -103,10 +100,10 @@ def get_offers_links(items_url, items_num) -> str:
     items_num = min(items_num, len(offers_content_list))
     offers_links_tags = offers_content_list[0:items_num]
 
-    full_list = []
+    full_list: list[str] = []
     for offer_item in offers_links_tags:
-        offer_url = offer_item["href"]
-        full_url = urljoin(items_url, offer_url)
+        offer_url: str = offer_item["href"]
+        full_url: str = urljoin(items_url, offer_url)
         full_list.append(full_url)
     return full_list
 
