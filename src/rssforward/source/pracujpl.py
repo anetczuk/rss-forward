@@ -27,6 +27,7 @@ from rssforward.source.utils.react import extract_data_dict, get_nested_dict
 from rssforward.source.utils.htmlbuild import convert_line, convert_list, convert_title, convert_content
 from rssforward.source.utils.selenium import selenium_get_content
 from typing import Any
+from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,131 +71,36 @@ class PracujPlGenerator(RSSGenerator):
             filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
             _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            content = get_offers_content(filter_label, filter_url, filter_items, filter_days)
+            
+            jobs_processor = PracujPlOffersProcessor(filter_label, filter_days)
+            content = jobs_processor.get_offers_content(filter_url, filter_items)
+            
             ret_dict[outfile] = content
         return ret_dict
 
 
-def get_offers_content(label, filter_url, filter_items, recent_days=777, *, throw=True):
-    offers_links_list = get_offers_links(filter_url, filter_items, throw=throw)
-    if not offers_links_list:
-        return None
+class PracujPlOffersProcessor(JobOffersProcessor):
 
-    feed_gen: FeedGenerator = init_feed_gen(MAIN_URL)
-    feed_gen.title(label)
-    feed_gen.description(label)
+    def __init__(self, label, recent_days=777):
+        super().__init__("pracuj.pl", label, MAIN_URL, recent_days)
 
-    for full_url in offers_links_list:
-        to_continue = add_offer(feed_gen, label, full_url, recent_days)
-        if not to_continue:
-            break
+    def get_offers_links(self, items_url, items_num) -> str:
+        return get_offers_links(items_url, items_num)
 
-    try:
-        content = dumps_feed_gen(feed_gen)
-    except ValueError:
-        _LOGGER.error("unable to dump feed, content:\n%s", feed_gen)
-        raise
-
-    return content
-
-
-def add_offer(feed_gen, label, offer_url, recent_days) -> bool:
-    _LOGGER.info("getting offer details: %s", offer_url)
-    data_dict = get_offer_info(offer_url)
-
-    offer_id = data_dict["id"]
-    offer_title = data_dict["title"]
-    offer_company = data_dict["company"]
-    # print(f"  {offer_company} {offer_title} {offer_published}")
-
-    pub_date: datetime.datetime = data_dict["pub_date"]
-    curr_time = datetime.datetime.now(tz=datetime.timezone.utc)
-    time_diff = curr_time - pub_date
-    diff_days = time_diff.total_seconds() / (60 * 60 * 24)
-    if diff_days > recent_days:
-        ## do not add older offers - on the site refreshed/renewed offers change its ID, so
-        ## the offer will appear again in RSS with original publish date
-        _LOGGER.warning("skipping offer - older than 7 days, publish date: %s", pub_date)
-        return False
-
-    item_desc = offer_to_html(data_dict)    # fill description
-
-    ########
-
-    feed_item = feed_gen.add_entry()
-
-    # data_hash = calculate_dict_hash(data_dict)
-    # calculating hash from data dict is to "fragile"
-    # add date to prevent hash collision (very unlikely, but still...)
-    feed_item.id(offer_id)
-
-    feed_item.title(f"{label}: {offer_company} - {offer_title}")
-    feed_item.author( {"name": MAIN_NAME, "email": MAIN_NAME} )
-    feed_item.content(item_desc)
-    feed_item.pubDate(pub_date)                        # fill publish date
-    feed_item.link(href=offer_url, rel="alternate")
-    # feed_item.link( href=desc_url, rel='via')        # does not work in thunderbird
-    
-    return True
-
-
-def offer_to_html(data_dict: dict[str, str]) -> str:
-    offer_id = data_dict["id"]
-    offer_contract = data_dict["contract_type"]
-    work_schedule = data_dict["work_schedule"]
-    work_mode = data_dict["work_mode"]
-    
-    # fill description
-    desc_sections = data_dict["sections"]
-
-    offer_desc = ""
-    offer_desc += f"""<div style="margin-left: 12px">{offer_contract}{work_schedule}{work_mode}</div>\n"""
-
-    for sec_item in desc_sections:
-        sec_content = convert_to_section(sec_item)
-        offer_desc += f"{sec_content}<br/>\n"
-
-    item_desc = offer_desc
-    item_desc = normalize_string(item_desc)
-    # item_desc = convert_to_html(item_desc)
-
-    data_string = pprint.pformat(data_dict)
-    data_string = escape_html(data_string)
-
-    item_desc = f"""\
-{item_desc}
-
-<br/>
-
-<div>
-ID: {offer_id}<br/>
-Data:<br/>
-<pre>
-{data_string}
-</pre>
-</div>
-"""
-    return item_desc
-
-
-def sleep_random(max_seconds):
-    factor = 1000
-    # ruff: noqa: S311
-    rand_secs = random.randint(1, max_seconds * factor)  # nosec
-    time.sleep(rand_secs / factor)
+    def get_offer_info(self, offer_url) -> JobOfferData:
+        return get_offer_info(offer_url)
 
 
 # ============================================================
 
 
-def get_offers_links(filter_url, filter_items, *, throw=True):
-    _LOGGER.info("accessing offers list: %s", filter_url)
-    response_text: str = selenium_get_content(filter_url)
+def get_offers_links(items_url, items_num) -> str:
+    _LOGGER.info("accessing offers list: %s", items_url)
+    response_text: str = selenium_get_content(items_url)
     if not response_text:
-        if throw:
-            message = f"unable to get content from url: {filter_url}"
-            raise RuntimeError(message)
-        return None
+        message = f"unable to get content from url: {items_url}"
+        raise RuntimeError(message)
+
     soup = BeautifulSoup(response_text, "html.parser")
 
     offers_links_list = soup.select('a[data-test*="link-offer"]')
@@ -202,25 +108,26 @@ def get_offers_links(filter_url, filter_items, *, throw=True):
     full_list = []
     for offer_item in offers_links_list:
         offer_url = offer_item["href"]
-        full_url = urljoin(filter_url, offer_url)
+        full_url = urljoin(items_url, offer_url)
         if full_url in full_list:
             continue
         full_list.append(full_url)
 
-    items_num = min(filter_items, len(full_list))
+    items_num = min(items_num, len(full_list))
     offers_links_tags = full_list[0:items_num]
 
     return offers_links_tags
 
 
-def get_offer_info(offer_url=None, content: str = None) -> dict[str, Any]:
+def get_offer_info(offer_url) -> JobOfferData:
+    _LOGGER.info("getting offer details: %s", offer_url)
+
     # sleep_random(3)
-    if offer_url:
-        _LOGGER.info("extracting offer data: %s", offer_url)
-        content = selenium_get_content(offer_url)
-        if not content:
-            _LOGGER.warning("unable to get job offer content")
-            return None
+    content = selenium_get_content(offer_url)
+    if not content:
+        _LOGGER.warning("unable to get job offer content")
+        return None
+
     soup = BeautifulSoup(content, "html.parser")
 
     data_dict = extract_data_dict(soup)
@@ -231,7 +138,9 @@ def get_offer_info(offer_url=None, content: str = None) -> dict[str, Any]:
     # import pprint
     # pprint.pprint(data_dict)
 
-    offer_id = data_dict["offerId"]
+    result = JobOfferData()
+    result.url = offer_url
+    result.id = data_dict["offerId"]
 
     queries_list = get_nested_dict(data_dict, ["dehydratedState", "queries"])
     if not queries_list:
@@ -243,33 +152,25 @@ def get_offer_info(offer_url=None, content: str = None) -> dict[str, Any]:
 
     attributes = offer_data["attributes"]
 
-    offer_title = attributes["jobTitle"]
-    offer_company = attributes["displayEmployerName"]
+    result.title = attributes["jobTitle"]
+    result.company = attributes["displayEmployerName"]
 
-    employment = attributes["employment"]
-    # full_remote = employment["entirelyRemoteWork"]
-    work_schedule = convert_work_schedule(employment["workSchedules"])
-    contract_types = convert_contract_data(employment["typesOfContracts"])
-    work_mode = convert_work_mode(employment["workModes"])
+    # employment = attributes["employment"]
+    # # full_remote = employment["entirelyRemoteWork"]
+    # work_schedule = convert_work_schedule(employment["workSchedules"])
+    # contract_types = convert_contract_data(employment["typesOfContracts"])
+    # work_mode = convert_work_mode(employment["workModes"])
+
+    # fill publish date
+    result.posted_datetime = stringisoauto_to_date(offer_published)
 
     desc_sections = offer_data["sections"]
 
-    ########
+    for sec_item in desc_sections:
+        sec_content = convert_to_section(sec_item)
+        result.add_description(None, sec_content)
 
-    # fill publish date
-    item_date = stringisoauto_to_date(offer_published)
-
-    return {
-        "id": offer_id,
-        "title": offer_title,
-        "pub_date": item_date,
-        "link": offer_url,
-        "company": offer_company,
-        "contract_type": contract_types,
-        "work_schedule": work_schedule,
-        "work_mode": work_mode,
-        "sections": desc_sections,
-    }
+    return result
 
 
 def convert_work_schedule(work_schedule_list):
@@ -380,6 +281,16 @@ def convert_model(model_data):
         return ""
 
     return f"<div>unhandled model type: {model_type}<br/>{model_data}</div>\n"
+
+
+# ============================================================
+
+
+def sleep_random(max_seconds):
+    factor = 1000
+    # ruff: noqa: S311
+    rand_secs = random.randint(1, max_seconds * factor)  # nosec
+    time.sleep(rand_secs / factor)
 
 
 # ============================================================

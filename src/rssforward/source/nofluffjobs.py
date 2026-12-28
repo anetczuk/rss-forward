@@ -29,6 +29,7 @@ from rssforward.utils import (
 from rssforward.utils import convert_to_html, stringiso_to_date, escape_html, normalize_string, string_to_date
 from rssforward.rssgenerator import RSSGenerator
 from rssforward.rss.utils import init_feed_gen, dumps_feed_gen, add_data_to_feed
+from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,150 +75,37 @@ class NoFluffJobsGenerator(RSSGenerator):
             filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
             _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            content = get_offers_content(filter_label, filter_url, filter_items, filter_days)
+
+            jobs_processor = NoFluffJobsOffersProcessor(filter_label, filter_days)
+            content = jobs_processor.get_offers_content(filter_url, filter_items)
+            
             ret_dict[outfile] = content
         return ret_dict
 
 
-def get_offers_content(label, filter_url, filter_items, recent_days=777, *, throw=True):
-    offers_links_list: list[str] = get_offers_links(filter_url, filter_items, throw=throw)
-    if not offers_links_list:
-        return None
+class NoFluffJobsOffersProcessor(JobOffersProcessor):
 
-    feed_gen: FeedGenerator = init_feed_gen(MAIN_URL)
-    feed_gen.title(label)
-    feed_gen.description(label)
+    def __init__(self, label, recent_days=777):
+        super().__init__("NoFluffJobs", label, MAIN_URL, recent_days)
 
-    for offer_link in offers_links_list:
-        to_continue = add_offer(feed_gen, label, offer_link, recent_days)
-        if not to_continue:
-            break
+    def get_offers_links(self, items_url, items_num) -> str:
+        return get_offers_links(items_url, items_num)
 
-    try:
-        content = dumps_feed_gen(feed_gen)
-    except ValueError:
-        _LOGGER.error("unable to dump feed, content:\n%s", feed_gen)
-        raise
-
-    return content
-
-
-def add_offer(feed_gen, label, offer_url, recent_days) -> bool:
-    _LOGGER.info("getting offer details: %s", offer_url)
-    data_dict = get_offer_info(offer_url)
-
-    offer_id = data_dict["id"]
-    offer_title = data_dict["title"]
-    offer_company = data_dict["company"]
-    offer_published = data_dict["date_posted"]
-
-    item_date = string_to_date(offer_published)
-    curr_time = datetime.datetime.now(tz=datetime.timezone.utc)
-    time_diff = curr_time - item_date
-    diff_days = time_diff.total_seconds() / (60 * 60 * 24)
-    if diff_days > recent_days:
-        ## do not add older offers - on the site refreshed/renewed offers change its ID, so
-        ## the offer will appear again in RSS with original publish date
-        _LOGGER.debug("skipping old offer, pub date: %s", item_date)
-        return False
-
-    item_desc = offer_to_html(data_dict)    # fill description
-
-    ########
-
-    feed_item = feed_gen.add_entry()
-
-    # data_hash = calculate_dict_hash(data_dict)
-    # calculating hash from data dict is to "fragile"
-    # add date to prevent hash collision (very unlikely, but still...)
-    feed_item.id(offer_id)
-
-    feed_item.title(f"{label}: {offer_company} - {offer_title}")
-    feed_item.author({"name": "justjoin.it", "email": "justjoin.it"})
-    feed_item.content(item_desc)
-    feed_item.pubDate(item_date)                        # fill publish date
-    feed_item.link(href=offer_url, rel="alternate")
-    # feed_item.link( href=desc_url, rel='via')        # does not work in thunderbird
-    
-    return True
-
-
-def offer_to_html(data_dict: dict[str, str]) -> str:
-    offer_id = data_dict["id"]
-    offer_reqs = data_dict["requirements"]
-    offer_specs = "\n".join( data_dict["specs"] )
-    offer_desc = data_dict["description"]
-    offer_salary = data_dict["salary"]
-
-    item_reqs = offer_reqs
-    item_reqs = normalize_string(item_reqs)
-    item_reqs = convert_to_html(item_reqs)
-
-    item_specs = offer_specs
-    item_specs = normalize_string(item_specs)
-    item_specs = convert_to_html(item_specs)
-
-    item_desc = offer_desc
-    item_desc = normalize_string(item_desc)
-    item_desc = convert_to_html(item_desc)
-
-    data_string = pprint.pformat(data_dict)
-    data_string = escape_html(data_string)
-
-    item_desc = f"""\
-<b>Opis wymagań:</b>
-<br/>
-{item_reqs}
-
-<b>Zakres obowiązków:</b>
-<br/>
-{item_specs}
-
-<br/>
-<br/>
-
-<b>Opis oferty:</b>
-
-{item_desc}
-
-<br/>
-<br/>
-
-<div>
-<b>Raw data:</b><br/>
-ID: {offer_id}<br/>
-Data:<br/>
-<pre>
-{data_string}
-</pre>
-</div>
-"""
-
-    if offer_salary:
-        item_desc = f"""\
-<b>Salary:</b> {offer_salary}
-
-<br/>
-
-{item_desc}
-"""
-
-    return item_desc
+    def get_offer_info(self, offer_url) -> JobOfferData:
+        return get_offer_info(offer_url)
 
 
 # ============================================================
 
 
-def get_offers_links(filter_url, items_num_to_fetch, *, throw=True) -> dict[str, Any]:
+def get_offers_links(items_url, items_num) -> str:
     # sleep_random(4)
-    _LOGGER.info("getting offers list from: %s", filter_url)
-    response = requests.get(filter_url, headers=HEADERS, timeout=10)
+    _LOGGER.info("getting offers list from: %s", items_url)
+    response = requests.get(items_url, headers=HEADERS, timeout=10)
 
     if response.status_code not in (200, 204):
-        if throw:
-            message = f"unable to get data: {response.status_code}"
-            raise RuntimeError(message)
-        return None
+        message = f"unable to get data: {response.status_code}"
+        raise RuntimeError(message)
 
     content_bytes = response.content
     content = content_bytes.decode("utf-8")
@@ -252,14 +140,16 @@ def get_offers_links(filter_url, items_num_to_fetch, *, throw=True) -> dict[str,
         except (json.JSONDecodeError, TypeError):
             continue
 
-    recent_items = min(items_num_to_fetch, len(all_postings))
+    recent_items = min(items_num, len(all_postings))
     offers_links_list = all_postings[-recent_items:]
     return offers_links_list
 
 
-def get_offer_info(offer_link) -> dict[str, str]:
+def get_offer_info(offer_url) -> JobOfferData:
+    _LOGGER.info("getting offer details: %s", offer_url)
+
     response = requests.get(
-        offer_link,
+        offer_url,
         headers=HEADERS,
         timeout=20
     )
@@ -267,22 +157,7 @@ def get_offer_info(offer_link) -> dict[str, str]:
 
     soup = BeautifulSoup(response.text, "html.parser")
 
-    result = {
-        "id": "",
-        "url": offer_link,
-        "title": "",
-        "company": "",
-        "location": "",
-        "salary": "",
-        "experience": "",
-        "employment_type": "",
-        "contract_type": "",
-        "work_mode": "",
-        "date_posted": "",
-        "valid_through": "",
-        "specs": [],
-        "description": "",
-    }
+    result = JobOfferData(url=offer_url)
 
     def as_string(value):
         if value is None:
@@ -320,24 +195,7 @@ def get_offer_info(offer_link) -> dict[str, str]:
         unit = value_dict.get("unitText")
         return f"{amount} {currency}/{unit}"
 
-    # job_postings = []
-    # for script in soup.find_all("script", type="application/ld+json"):
-    #     try:
-    #         data = json.loads(script.string or script.get_text())
-    #         if isinstance(data, list):
-    #             items = data
-    #         else:
-    #             items = data.get("@graph", [data])
-    #
-    #         for item in items:
-    #             if item.get("@type") != "JobPosting":
-    #                 continue
-    #             job_postings.append(item)
-    #
-    #     except (json.JSONDecodeError, AttributeError, TypeError):
-    #         continue
-
-    job_posted = []
+    ## old approach: using "application/ld+json" and checking for @type == JobPosting
     for script in soup.find_all("script", type="application/json"):
         try:
             data = json.loads(script.string or script.get_text())
@@ -361,8 +219,6 @@ def get_offer_info(offer_link) -> dict[str, str]:
 
                 # pprint.pprint(item_data)
 
-                job_posted.append(item_data)
-
                 data_posted = item_data["posted"]  ## timestamp
                 data_posted /= 1000  ## convert from millis to seconds
                 post_date = timestamp_to_date(data_posted)
@@ -371,14 +227,19 @@ def get_offer_info(offer_link) -> dict[str, str]:
                 result["title"] = item_data["title"]
                 result["company"] = item_data["company"]["name"]
                 result["date_posted"] = str( post_date.date() )
-                result["description"] = item_data["details"]["description"]
+                result.posted_datetime = post_date
 
                 specs = item_data["specs"]
                 daily_tasks = specs.get("dailyTasks")
                 if daily_tasks:
-                    result["specs"] = daily_tasks
-                result["requirements"] = item_data["requirements"]["description"]
-                result["benefits"] = item_data["benefits"]["benefits"]
+                    daily_tasks = "</br>\n".join(daily_tasks)
+                    result.add_description("Responsibilities", daily_tasks)
+                result.add_description("Requirements", item_data["requirements"]["description"])
+                result.add_description("Description", item_data["details"]["description"])
+                
+                benefits = item_data["benefits"]["benefits"]
+                benefits = "</br>\n".join(benefits)
+                result.add_description("Benefits", benefits)
 
                 salary_description = ""
                 salary_data = item_data["essentials"]

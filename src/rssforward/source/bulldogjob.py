@@ -13,6 +13,8 @@ import time
 from enum import Enum, unique
 import datetime
 
+from abc import ABC, abstractmethod
+
 import random
 import pprint
 import json
@@ -22,9 +24,11 @@ import re
 
 from bs4 import BeautifulSoup
 
-from rssforward.utils import convert_to_html, string_to_date, escape_html, normalize_string
+from rssforward.utils import convert_to_html, string_to_date, escape_html, normalize_string, stringiso_to_date
 from rssforward.rssgenerator import RSSGenerator
 from rssforward.rss.utils import init_feed_gen, dumps_feed_gen
+from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,124 +74,36 @@ class BullDogJobGenerator(RSSGenerator):
             filter_days = filter_data.get(ParamsField.RECENTDAYS.value, 777)
             _LOGGER.info("accessing: %s with filter %s", filter_label, filter_url)
             outfile = filter_data.get(ParamsField.OUTFILE.value)
-            content = get_offers_content(filter_label, filter_url, filter_items, filter_days)
+            
+            jobs_processor = BulldogjobOffersProcessor(filter_label, filter_days)
+            content = jobs_processor.get_offers_content(filter_url, filter_items)
+
             ret_dict[outfile] = content
         return ret_dict
 
 
-## ================================================================
+class BulldogjobOffersProcessor(JobOffersProcessor):
 
+    def __init__(self, label, recent_days=777):
+        super().__init__("bulldogjob.pl", label, MAIN_URL, recent_days)
 
-def get_offers_content(label, filter_url, items_num, recent_days=777, *, throw=True) -> str:
-    offers_content_tags = get_offers_links(filter_url, items_num, throw=throw)
+    def get_offers_links(self, items_url, items_num) -> str:
+        return get_offers_links(items_url, items_num)
 
-    feed_gen = init_feed_gen(MAIN_URL)
-    feed_gen.title(label)
-    feed_gen.description(label)
-
-    for offer_item in offers_content_tags:
-        to_continue = add_offer(feed_gen, label, offer_item, recent_days)
-        if not to_continue:
-            break
-
-    return dumps_feed_gen(feed_gen)
-
-
-def add_offer(feed_gen, label, offer_url, recent_days) -> bool:
-    # sleep_random(4)
-    
-    _LOGGER.info("getting offer details: %s", offer_url)
-    data_dict = get_offer_info(offer_url)
-
-    try:
-        offer_id = data_dict["id"]
-        if not offer_id:
-            ## invalid offer link
-            _LOGGER.warning("skipping offer - no ID")
-            return True
-
-        offer_title = data_dict["title"]
-        offer_company = data_dict["company"]
-        offer_published = data_dict["date_posted"]
-        item_date: datetime.datetime = string_to_date(offer_published)
-    
-        curr_time = datetime.datetime.now(tz=datetime.timezone.utc)
-        time_diff = curr_time - item_date
-        diff_days = time_diff.total_seconds() / (60 * 60 * 24)
-        if diff_days > recent_days:
-            ## do not add older offers - on the site refreshed/renewed offers change its ID, so
-            ## the offer will appear again in RSS with original publish date
-            _LOGGER.warning("skipping offer - older than 7 days, publish date: %s", offer_published)
-            return False
-
-        item_desc = offer_to_html(data_dict)        # fill description
-
-        ########
-    
-        feed_item = feed_gen.add_entry()
-        feed_item.id(offer_id)
-        feed_item.title(f"{label}: {offer_company} - {offer_title}")
-        feed_item.author({"name": "bulldogjob.pl", "email": "bulldogjob.pl"})
-        feed_item.content(item_desc)
-        feed_item.pubDate(item_date)        # fill publish date    
-        feed_item.link(href=offer_url, rel="alternate")
-        # feed_item.link( href=offer_url, rel='via')        # does not work in thunderbird
-
-    except KeyError:
-        pprint.pprint(data_dict)
-        raise
-    
-    return True
-
-
-def offer_to_html(data_dict: dict[str, str]) -> str:
-    offer_id = data_dict["id"]
-    offer_desc = data_dict["description"]
-    offer_salary = data_dict["salary"]
-    
-    item_desc = offer_desc
-    item_desc = normalize_string(item_desc)
-    item_desc = convert_to_html(item_desc)
-
-    data_string = pprint.pformat(data_dict)
-    data_string = escape_html(data_string)
-
-    if offer_salary:
-        item_desc = f"""\
-<b>Salary:</b> {offer_salary}
-
-<br/>
-
-{item_desc}
-"""
-
-    item_desc = f"""\
-{item_desc}
-
-<br/>
-
-<div>
-ID: {offer_id}<br/>
-Data:<br/>
-<pre>
-{data_string}
-</pre>
-</div>"""
-    return item_desc
+    def get_offer_info(self, offer_url) -> JobOfferData:
+        return get_offer_info(offer_url)
 
 
 # ============================================================
 
 
-def get_offers_links(main_url, items_num, *, throw=True):
-    response = requests.get(main_url, headers=HEADERS, timeout=20)
+def get_offers_links(items_url, items_num) -> str:
+    response = requests.get(items_url, headers=HEADERS, timeout=20)
     # response.raise_for_status()
     
     if response.status_code not in (200, 204):
-        if throw:
-            message = f"unable to get data: {response.status_code}"
-            raise RuntimeError(message)
-        return None
+        message = f"unable to get data: {response.status_code}"
+        raise RuntimeError(message)
     
     soup = BeautifulSoup(response.text, "html.parser")
     
@@ -195,8 +111,8 @@ def get_offers_links(main_url, items_num, *, throw=True):
     
     for link in soup.find_all("a", href=True):
         href = link["href"]
-        if "/companies/jobs/" in href and href != main_url:
-            full_url = urljoin(main_url, href)
+        if "/companies/jobs/" in href and href != items_url:
+            full_url = urljoin(items_url, href)
             offers_content_list.append(full_url)
     
     items_num = min(items_num, len(offers_content_list))
@@ -204,9 +120,11 @@ def get_offers_links(main_url, items_num, *, throw=True):
     return offers_content_tags
 
 
-def get_offer_info(offer_link) -> dict[str, str]:
+def get_offer_info(offer_url) -> JobOfferData:
+    _LOGGER.info("getting offer details: %s", offer_url)
+
     response = requests.get(
-        offer_link,
+        offer_url,
         headers=HEADERS,
         timeout=20
     )
@@ -214,85 +132,46 @@ def get_offer_info(offer_link) -> dict[str, str]:
 
     soup = BeautifulSoup(response.text, "html.parser")
 
-    match = re.search(r"/jobs/(\d+)", offer_link)
+    match = re.search(r"/jobs/(\d+)", offer_url)
     offer_id = match.group(1) if match else ""
 
-    result = {
-        "id": offer_id,
-        "url": offer_link,
-        "title": "",
-        "company": "",
-        "location": "",
-        "salary": "",
-        "experience": "",
-        "employment_type": "",
-        "contract_type": "",
-        "work_mode": "",
-        "date_posted": "",
-        "valid_through": "",
-        "description": "",
-        "benefits": "",
-    }
+    result = JobOfferData(url=offer_url, id=offer_id)
 
-    # Extract JSON-LD structured data if available
-    for script in soup.find_all("script", type="application/ld+json"):
+    ## old approach: using "application/ld+json" and checking for @type == JobPosting
+    for script in soup.find_all("script", type="application/json"):
         try:
             data = json.loads(script.string or script.get_text())
-
-            if isinstance(data, list):
-                items = data
-            else:
-                items = data.get("@graph", [data])
-
-            for item in items:
-                if item.get("@type") != "JobPosting":
-                    continue
-
-                # import pprint
-                # pprint.pprint(item)
-
-                result["id"] = item["@id"]
-                result["title"] = item["title"]
-                result["company"] = item["hiringOrganization"]["name"]
-                result["date_posted"] = item["datePosted"]
-                result["valid_through"] = item["validThrough"]
-
-                result["description"] = item["description"]
-                result["benefits"] = item["benefits"]
-
-                location = item.get("jobLocation", {})
-                if isinstance(location, list):
-                    location = location[0] if location else {}
-
-                address = location.get("address", {})
-                result["location"] = (
-                    address.get("addressLocality", "")
-                )
 
         except (json.JSONDecodeError, AttributeError, TypeError):
             continue
 
-    # Extract information from page text
-    page_text = soup.get_text("\n", strip=True)
-    lines = [line.strip() for line in page_text.splitlines() if line.strip()]
-    
-    labels = {
-        "experience": "Experience",
-        "employment_type": "Employment Type",
-        "contract_type": "Contract type",
-        "work_mode": "Work mode",
-        "location": "Location",
-    }
-    
-    for key, label in labels.items():
-        for i, line in enumerate(lines):
-            if line.lower() == label.lower() and i + 1 < len(lines):
-                result[key] = lines[i + 1]
-                break
+        if isinstance(data, list):
+            items = data
+        else:
+            items = data.get("@graph", [data])
+
+        for item in items:
+            item_job = item["props"]["pageProps"]["data"]["job"]
+            if item_job["__typename"] != "Job":
+                continue
+
+            result["id"] = item_job["id"]
+            result["title"] = item_job["position"]
+            result["company"] = item_job["company"]["name"]
+
+            offer_published = item_job["publishedAt"]
+            result["date_posted"] = offer_published
+            result.posted_datetime = stringiso_to_date(offer_published)
+            result["valid_through"] = item_job["endsAt"]
+
+            result.add_description("What you will do", item_job["details"])
+            result.add_description("What we expect", item_job["requirements"])
+            benefits = "\n".join(item_job["benefits"])
+            result.add_description("Benefits", benefits)
 
     # Extract salary
     text = soup.get_text(" ", strip=True)
-    result["salary"] = extract_salary(text)
+    result.salary = extract_salary(text)
 
     return result
 

@@ -41,11 +41,8 @@ import logging
 # import pprint
 
 from rssforward import logger
-from rssforward.source.pracujpl import (
-    get_offers_links,
-    get_offer_info,
-    offer_to_html, get_offers_content
-)
+from rssforward.source.pracujpl import PracujPlOffersProcessor
+from rssforward.source.utils.jobofferscrapper import JobOfferData
 from rssforward.utils import write_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,7 +53,9 @@ def main():
 
     main_url = "https://it.pracuj.pl/praca/warszawa;wp?sc=0&itth=41"
 
-    offers_links = get_offers_links(main_url, 20)
+    jobs_processor = PracujPlOffersProcessor("pracujpl test", "main-url")
+
+    offers_links = jobs_processor.get_offers_links(main_url, 20)
     if not offers_links:
         _LOGGER.error("FAILED - no offers")
         sys.exit(1)
@@ -65,14 +64,14 @@ def main():
     pprint.pprint( offers_links )
 
     offer = offers_links[0]
-    offer_info = get_offer_info(offer)
+    offer_info: JobOfferData = jobs_processor.get_offer_info(offer)
     if not offer_info:
         _LOGGER.error("FAILED - no offer info")
         sys.exit(1)
     
     pprint.pprint( offer_info )
 
-    desc = offer_to_html(offer_info)
+    desc = offer_info.get_offer_html()
     if not desc:
         _LOGGER.error("FAILED - no desc")
         sys.exit(1)
@@ -82,7 +81,7 @@ def main():
     write_data(out_file, desc)
     print(f"description stored in file://{out_file}")
     
-    feed_xml = get_offers_content("pracujpl test", main_url, 2)
+    feed_xml = jobs_processor.get_offers_content(main_url, 2)
     out_file = "/tmp/pracujpl.xml"
     write_data(out_file, feed_xml)
     print(f"feed XML stored in file://{out_file}")
