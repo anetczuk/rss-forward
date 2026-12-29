@@ -37,8 +37,11 @@ MAIN_URL = "https://synergia.librus.pl/"
 
 
 class LibusGenerator(RSSGenerator):
-    def __init__(self):
+    def __init__(self, params_dict=None):
         super().__init__()
+        self.params = {}
+        if params_dict:
+            self.params = params_dict.copy()
         self._username = None
         self._password = None
         self._client: Client = None
@@ -52,13 +55,14 @@ class LibusGenerator(RSSGenerator):
     def generate(self) -> dict[str, str]:
         _LOGGER.info("========== running librus scraper ==========")
 
+        recent_days = self.params.get("recentdays")
         try:
-            return generate_content(self._client)
+            return generate_content(self._client, recent_days)
         except TokenError as exc:
             _LOGGER.warning("token error - try one more time with new token (%s)", exc)
 
         self._get_token()
-        return generate_content(self._client)
+        return generate_content(self._client, recent_days)
 
     def _get_token(self):
         try:
@@ -97,15 +101,16 @@ def get_announcements_by_date(token, start_datetime=None):
     return ret_announcements
 
 
-def generate_content(client: Client) -> dict[str, str]:
+def generate_content(client: Client, recent_days) -> dict[str, str]:
     if client is None:
         _LOGGER.warning("unable to generate content, because generator is not authenticated")
         return None
 
     ret_dict: dict[str, str] = {}
 
-    recent_datetime = read_recent_date()
-    recent_datetime = None
+    recent_datetime: dt.datetime = read_recent_date()
+    # shift datetime, so none messages will be skipped after longer period of non-checking
+    recent_datetime = recent_datetime - dt.timedelta(days=recent_days)
     _LOGGER.info("getting librus data, recent date: %s", recent_datetime)
 
     _LOGGER.info("accessing grades")
@@ -536,5 +541,5 @@ def add_homework(feed_gen, data_dict):
 # ============================================================
 
 
-def get_generator(_gen_params=None) -> RSSGenerator:
-    return LibusGenerator()
+def get_generator(gen_params=None) -> RSSGenerator:
+    return LibusGenerator(gen_params)
