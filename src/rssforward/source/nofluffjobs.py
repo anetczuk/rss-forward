@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup
 
 from rssforward.utils import timestamp_to_date
 from rssforward.rssgenerator import RSSGenerator
+from rssforward.source.utils.datacache import DataCache
 from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ class NoFluffJobsGenerator(RSSGenerator):
         self.filters_list = self.params.get(ParamsField.FILTER.value)
 
         # implementation of simple cache
-        self.visited_offers_urls: JobOffersProcessor.OfferDataCacheDict = {}
+        self.visited_items_urls: DataCache = DataCache()
 
     def authenticate(self, _login, _password):
         return True
@@ -69,7 +70,7 @@ class NoFluffJobsGenerator(RSSGenerator):
             outfile = filter_data.get(ParamsField.OUTFILE.value)
 
             jobs_processor = NoFluffJobsOffersProcessor(filter_label, filter_days)
-            jobs_processor.visited_offers_urls = self.visited_offers_urls
+            jobs_processor.visited_items_urls = self.visited_items_urls
             content = jobs_processor.get_offers_content(filter_url, filter_items)
 
             ret_dict[outfile] = content

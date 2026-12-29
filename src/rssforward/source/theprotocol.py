@@ -22,6 +22,7 @@ from rssforward.rssgenerator import RSSGenerator
 from rssforward.source.utils.react import extract_data_dict, get_nested_dict
 from rssforward.source.utils.htmlbuild import convert_line, convert_list
 from rssforward.source.utils.selenium import selenium_get_content
+from rssforward.source.utils.datacache import DataCache
 from rssforward.source.utils.jobofferscrapper import JobOfferData, JobOffersProcessor
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,7 +50,7 @@ class TheProtocolGenerator(RSSGenerator):
         self.filters_list = self.params.get(ParamsField.FILTER.value)
 
         # implementation of simple cache
-        self.visited_offers_urls: JobOffersProcessor.OfferDataCacheDict = {}
+        self.visited_items_urls: DataCache = DataCache()
 
     def authenticate(self, _login, _password):
         return True
@@ -70,7 +71,7 @@ class TheProtocolGenerator(RSSGenerator):
             outfile = filter_data.get(ParamsField.OUTFILE.value)
 
             jobs_processor = TheProtocolOffersProcessor(filter_label, filter_days)
-            jobs_processor.visited_offers_urls = self.visited_offers_urls
+            jobs_processor.visited_items_urls = self.visited_items_urls
             content = jobs_processor.get_offers_content(filter_url, filter_items)
 
             ret_dict[outfile] = content
@@ -106,10 +107,10 @@ def get_offers_links(items_url: str, items_num) -> list[str]:
     for offer_item in offers_content_list:
         offer_url: str = offer_item["href"]
         full_url: str = urljoin(items_url, offer_url)
-        
+
         url_parts = urlsplit(full_url)
-        clean_url = urlunsplit((url_parts.scheme, url_parts.netloc, url_parts.path, '', ''))
-        
+        clean_url = urlunsplit((url_parts.scheme, url_parts.netloc, url_parts.path, "", ""))
+
         if clean_url in full_list:
             continue
         full_list.append(clean_url)

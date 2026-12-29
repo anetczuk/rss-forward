@@ -23,7 +23,8 @@ dependencies = [
     "pystray==0.19.5",
     "yt-dlp",
     "selenium",
-    "webdriver-manager"    
+    "webdriver-manager",
+    "cachetools"
 ]
 
 [project.urls]

@@ -31,7 +31,7 @@ from feedgen.feed import FeedGenerator
 
 from rssforward.utils import normalize_string, escape_html
 from rssforward.rss.utils import init_feed_gen, dumps_feed_gen
-
+from rssforward.source.utils.datacache import DataCache
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -138,9 +138,7 @@ Data:<br/>
 ## ================================================================
 
 
-class JobOffersProcessor(ABC):   
-
-    type OfferDataCacheDict = dict[str, JobOfferData]
+class JobOffersProcessor(ABC):
 
     def __init__(self, author, label, main_url, recent_days=777):
         self.author = author
@@ -150,7 +148,7 @@ class JobOffersProcessor(ABC):
         self.feed_gen: FeedGenerator = None
 
         # implementation of simple cache
-        self.visited_offers_urls: self.OfferDataCacheDict = {}
+        self.visited_items_urls: DataCache = DataCache()
 
     def init_feed(self):
         if not self.feed_gen:
@@ -174,12 +172,12 @@ class JobOffersProcessor(ABC):
     def add_offer(self, offer_url: str) -> bool:
         # sleep_random(4)
 
-        data_dict: JobOfferData = self.visited_offers_urls.get(offer_url)
+        data_dict: JobOfferData = self.visited_items_urls.get(offer_url)
         if data_dict:
             _LOGGER.info("using offer cache for: %s", offer_url)
         else:
             data_dict = self.get_offer_info(offer_url)
-            self.visited_offers_urls[offer_url] = data_dict
+            self.visited_items_urls[offer_url] = data_dict
 
         if data_dict.is_old(self.recent_days):
             ## do not add older offers - on the site refreshed/renewed offers change its ID, so
