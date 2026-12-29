@@ -13,6 +13,7 @@ import logging
 import time
 import datetime as dt
 import locale
+import pprint
 
 from pathlib import Path
 
@@ -70,23 +71,24 @@ class FacebookScraper:
     ##           "pub_date": datetime, "url": str }
     def get_page_items(self, page_id, items_number=None):
         _LOGGER.info("getting page data from: %s", page_id)
-        items_list = self.get_page_posts(page_id)
+        items_list: list[dict[str, str]] = self.get_page_posts(page_id)
+
+        # import pprint
+        # pprint.pprint( items_list )
+
         if items_number is not None:
             items_num = min(items_number, len(items_list))
             items_list = items_list[0:items_num]
 
         items_data = []
-        for item in items_list:
-            event_title = item[1]
-            if event_title is None:
-                ## post data: None, None, post_link, post_pub_date, post_content
+        for item_dict in items_list:
+            if item_dict["type"] == "post":
                 ## https://www.facebook.com/{page_id}/posts/{post_id}?params
-                post_link = item[2]
+                post_link = item_dict["url"]
                 if post_link is None:
                     _LOGGER.error("skipping post - could not get required data")
                     continue
-                post_date = item[3]
-                post_content = item[4]
+                post_content = item_dict["content"]
                 ## extracting post_id from post url is not reliable - facebook changes the value more or less once a day
                 ## so we need to calculate hash from content
                 post_id = calculate_str_hash(post_content)
@@ -94,29 +96,26 @@ class FacebookScraper:
                 # if post_id is None:
                 #     _LOGGER.error("skipping post - could not get required data")
                 #     continue
-                post_details = {
-                    "id": post_id,
-                    "type": "post",
-                    "title": item[0],
-                    "event_date": None,
-                    "place": None,
-                    "content": post_content,
-                    "pub_date": post_date,
-                    "url": post_link,
-                }
+                post_details = {}
+                post_details.update(item_dict)
+                post_details["id"] = post_id
+                post_details["place"] = None
                 items_data.append(post_details)
 
-            else:
-                ## event data: event_title, event_date, event_link, event_pub_date, None
-                event_link = item[2]
+            elif item_dict["type"] == "event":
+                event_link = item_dict["url"]
                 event_details = self.get_event_details(event_link)
                 if event_details:
-                    event_details["pub_date"] = item[3]
+                    event_details["pub_date"] = item_dict["pub_date"]
                     items_data.append(event_details)
+
+            else:
+                _LOGGER.warning("unknown item type: %s", item_dict["type"])
+                pprint.pprint(item_dict)  # noqa: T203
 
         return items_data
 
-    def get_page_posts(self, page_id):
+    def get_page_posts(self, page_id) -> list[dict[str, str]]:
         for _attempt in range(3):
             article_list = self._open_get_articles(page_id)
             if article_list:
@@ -131,7 +130,7 @@ class FacebookScraper:
             return []
 
         _LOGGER.debug("found article elements: %s", len(article_list))
-        found_articles = []
+        found_articles: list[dict[str, str]] = []
         for article in article_list:
             tag_pagelet = article.get_attribute("data-pagelet")
             if not tag_pagelet.startswith("TimelineFeedUnit"):
@@ -139,6 +138,15 @@ class FacebookScraper:
                 continue
             ## single post
             _LOGGER.debug("found article tag: %s", tag_pagelet)
+
+            raw_data = {
+                "type": None,  # "post" or "event"
+                "title": None,
+                "url": None,
+                "pub_date": None,
+                "content": None,  # empty when event
+                "event_date": None,  # empty when post
+            }
 
             post_messages = article.find_elements(By.CSS_SELECTOR, "[data-ad-rendering-role='story_message']")
             if post_messages:
@@ -168,20 +176,20 @@ class FacebookScraper:
                     continue
 
                 post_href = post_href.split("?")[0]
+                _LOGGER.debug("found post: %s", post_href)
                 post_content = post_item.text
                 post_title = get_content_title(post_content, 40)
                 post_title = f"{post_title}"
 
                 ## post title
                 ## post has no start date
-                ## add: None, None, post_link, post_pub_date, post_content
-                article_data = []
-                article_data.append(post_title)
-                article_data.append(None)
-                article_data.append(post_href)  ## link
-                article_data.append(pub_date)
-                article_data.append(post_content)  ## content
-                found_articles.append(article_data)
+                raw_data["type"] = "post"
+                raw_data["title"] = post_title
+                raw_data["url"] = post_href  ## link
+                raw_data["pub_date"] = pub_date
+                raw_data["content"] = post_content
+                # raw_data["event_date"] = None     ## no event date
+                found_articles.append(raw_data)
                 continue
 
             ## event case
@@ -197,7 +205,7 @@ class FacebookScraper:
                 _LOGGER.debug("found link spans: %s", len(span_list))
                 ## event case
                 href = item.get_attribute("href")
-                article_data = []
+                event_data = []
                 for span in span_list:
                     children = span.find_elements(By.XPATH, "*")
                     if len(children) > 0:
@@ -205,21 +213,25 @@ class FacebookScraper:
                     content = span.text
                     ## replace strange whitespaces (e.g. non-breaking space) with regular space
                     content = " ".join(content.split())
-                    article_data.append(content)
-                if article_data:
+                    event_data.append(content)
+                if event_data:
+                    event_data.reverse()
                     href = href.split("?")[0]
-                    article_data.reverse()
-                    article_data.append(href)
-                    article_data.append(pub_date)
-                    article_data.append(None)
+                    _LOGGER.debug("found event: %s", href)
                     ## event has no content on main page
                     ## add: event_title, event_date, event_link, event_pub_date, None
-                    found_articles.append(article_data)
+                    raw_data["type"] = "event"
+                    raw_data["title"] = event_data[0]
+                    raw_data["url"] = href  ## link
+                    raw_data["pub_date"] = pub_date
+                    raw_data["event_date"] = event_data[1]
+                    # raw_data["content"] = None        ## no content
+                    found_articles.append(raw_data)
         return found_articles
 
     ## returns: {"id": str, "title": str, "date": datetime, "place": str, "content": str}
     def get_event_details(self, details_url):
-        _LOGGER.info("scrapping post data from: %s", details_url)
+        _LOGGER.info("scrapping event data from: %s", details_url)
 
         event_id = extract_event_id_from_url(details_url)
         if event_id is None:
