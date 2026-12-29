@@ -54,7 +54,7 @@ def main():
 
     main_url = "https://theprotocol.it/filtry/c++;t/warszawa;wp?sort=date?sort=date"
 
-    jobs_processor = TheProtocolOffersProcessor("theprotocol test", "main-url")
+    jobs_processor = TheProtocolOffersProcessor("theprotocol test")
 
     offers_links = jobs_processor.get_offers_links(main_url, 20)
     if not offers_links:

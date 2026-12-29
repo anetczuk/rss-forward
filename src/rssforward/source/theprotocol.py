@@ -13,7 +13,7 @@ import time
 from enum import Enum, unique
 
 import random
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
@@ -48,6 +48,9 @@ class TheProtocolGenerator(RSSGenerator):
             self.params = params_dict.copy()
         self.filters_list = self.params.get(ParamsField.FILTER.value)
 
+        # implementation of simple cache
+        self.visited_offers_urls: JobOffersProcessor.OfferDataCacheDict = {}
+
     def authenticate(self, _login, _password):
         return True
 
@@ -67,6 +70,7 @@ class TheProtocolGenerator(RSSGenerator):
             outfile = filter_data.get(ParamsField.OUTFILE.value)
 
             jobs_processor = TheProtocolOffersProcessor(filter_label, filter_days)
+            jobs_processor.visited_offers_urls = self.visited_offers_urls
             content = jobs_processor.get_offers_content(filter_url, filter_items)
 
             ret_dict[outfile] = content
@@ -97,15 +101,21 @@ def get_offers_links(items_url: str, items_num) -> list[str]:
     soup = BeautifulSoup(response_text, "html.parser")
 
     offers_content_list = soup.select('a[href*="szczegoly/praca"]')
-    items_num = min(items_num, len(offers_content_list))
-    offers_links_tags = offers_content_list[0:items_num]
 
     full_list: list[str] = []
-    for offer_item in offers_links_tags:
+    for offer_item in offers_content_list:
         offer_url: str = offer_item["href"]
         full_url: str = urljoin(items_url, offer_url)
-        full_list.append(full_url)
-    return full_list
+        
+        url_parts = urlsplit(full_url)
+        clean_url = urlunsplit((url_parts.scheme, url_parts.netloc, url_parts.path, '', ''))
+        
+        if clean_url in full_list:
+            continue
+        full_list.append(clean_url)
+
+    items_num = min(items_num, len(full_list))
+    return full_list[0:items_num]
 
 
 def get_offer_info(offer_url) -> JobOfferData:

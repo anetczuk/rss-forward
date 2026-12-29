@@ -54,7 +54,7 @@ def main():
 
     main_url = "https://it.pracuj.pl/praca/warszawa;wp?sc=0&itth=41"
 
-    jobs_processor = PracujPlOffersProcessor("pracujpl test", "main-url")
+    jobs_processor = PracujPlOffersProcessor("pracujpl test")
 
     offers_links = jobs_processor.get_offers_links(main_url, 20)
     if not offers_links:

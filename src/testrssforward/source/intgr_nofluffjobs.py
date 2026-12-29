@@ -54,7 +54,7 @@ def main():
 
     main_url = "https://nofluffjobs.com/pl/warszawa/C%2B%2B?sort=newest"
 
-    jobs_processor = NoFluffJobsOffersProcessor("nofluff test", "main-url")
+    jobs_processor = NoFluffJobsOffersProcessor("nofluff test")
 
     offers_links = jobs_processor.get_offers_links(main_url, 20)
     if not offers_links:

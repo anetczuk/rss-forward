@@ -12,6 +12,7 @@ import logging
 import time
 from enum import Enum, unique
 
+import pprint
 import random
 import json
 import re
@@ -51,6 +52,9 @@ class BullDogJobGenerator(RSSGenerator):
             self.params = params_dict.copy()
         self.filters_list = self.params.get(ParamsField.FILTER.value)
 
+        # implementation of simple cache
+        self.visited_offers_urls: JobOffersProcessor.OfferDataCacheDict = {}
+
     def authenticate(self, _login, _password):
         return True
 
@@ -70,6 +74,7 @@ class BullDogJobGenerator(RSSGenerator):
             outfile = filter_data.get(ParamsField.OUTFILE.value)
 
             jobs_processor = BulldogjobOffersProcessor(filter_label, filter_days)
+            jobs_processor.visited_offers_urls = self.visited_offers_urls
             content = jobs_processor.get_offers_content(filter_url, filter_items)
 
             ret_dict[outfile] = content
@@ -152,7 +157,16 @@ def get_offer_info(offer_url) -> JobOfferData:
 
             result.add_description("What you will do", item_job["details"])
             result.add_description("What we expect", item_job["requirements"])
-            benefits = "\n".join(item_job["benefits"])
+
+            try:
+                benefits_list = []
+                for benefit_item in item_job["benefits"]:
+                    benefits_list.append( benefit_item["localizedName"] )
+                benefits = "</br>\n".join(benefits_list)
+            except:
+                pprint.pprint(item_job["benefits"])
+                raise
+
             result.add_description("Benefits", benefits)
 
     # Extract salary

@@ -50,8 +50,10 @@ class JustJoinItGenerator(RSSGenerator):
         self.params = {}
         if params_dict:
             self.params = params_dict.copy()
-
         self.filters_list = self.params.get(ParamsField.FILTER.value)
+
+        # implementation of simple cache
+        self.visited_offers_urls: JobOffersProcessor.OfferDataCacheDict = {}
 
     def authenticate(self, _login, _password):
         return True
@@ -71,6 +73,7 @@ class JustJoinItGenerator(RSSGenerator):
             outfile = filter_data.get(ParamsField.OUTFILE.value)
 
             jobs_processor = JustJoinOffersProcessor(filter_label, filter_days)
+            jobs_processor.visited_offers_urls = self.visited_offers_urls
             content = jobs_processor.get_offers_content(filter_url, filter_items)
 
             ret_dict[outfile] = content

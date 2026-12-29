@@ -32,6 +32,7 @@ from feedgen.feed import FeedGenerator
 from rssforward.utils import normalize_string, escape_html
 from rssforward.rss.utils import init_feed_gen, dumps_feed_gen
 
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -137,7 +138,10 @@ Data:<br/>
 ## ================================================================
 
 
-class JobOffersProcessor(ABC):
+class JobOffersProcessor(ABC):   
+
+    type OfferDataCacheDict = dict[str, JobOfferData]
+
     def __init__(self, author, label, main_url, recent_days=777):
         self.author = author
         self.label = label
@@ -145,13 +149,16 @@ class JobOffersProcessor(ABC):
         self.recent_days = recent_days
         self.feed_gen: FeedGenerator = None
 
+        # implementation of simple cache
+        self.visited_offers_urls: self.OfferDataCacheDict = {}
+
     def init_feed(self):
         if not self.feed_gen:
             self.feed_gen = init_feed_gen(self.main_url)
             self.feed_gen.title(self.label)
             self.feed_gen.description(self.label)
 
-    def get_offers_content(self, filter_url, items_num) -> str:
+    def get_offers_content(self, filter_url: str, items_num: int) -> str:
         offers_content_tags = self.get_offers_links(filter_url, items_num)
 
         self.init_feed()
@@ -163,10 +170,16 @@ class JobOffersProcessor(ABC):
 
         return dumps_feed_gen(self.feed_gen)
 
-    def add_offer(self, offer_url) -> bool:
+    # return True to continue, otherwise to brake
+    def add_offer(self, offer_url: str) -> bool:
         # sleep_random(4)
 
-        data_dict: JobOfferData = self.get_offer_info(offer_url)
+        data_dict: JobOfferData = self.visited_offers_urls.get(offer_url)
+        if data_dict:
+            _LOGGER.info("using offer cache for: %s", offer_url)
+        else:
+            data_dict = self.get_offer_info(offer_url)
+            self.visited_offers_urls[offer_url] = data_dict
 
         if data_dict.is_old(self.recent_days):
             ## do not add older offers - on the site refreshed/renewed offers change its ID, so
@@ -210,9 +223,9 @@ class JobOffersProcessor(ABC):
     # ====================================
 
     @abstractmethod
-    def get_offers_links(self, items_url, items_num) -> list[str]:
+    def get_offers_links(self, items_url: str, items_num: int) -> list[str]:
         pass
 
     @abstractmethod
-    def get_offer_info(self, offer_url) -> JobOfferData:
+    def get_offer_info(self, offer_url: str) -> JobOfferData:
         pass

@@ -58,7 +58,7 @@ def main():
 
     main_url = "https://justjoin.it/job-offers/warszawa/c?sortBy=newest"
 
-    jobs_processor = JustJoinOffersProcessor("Justjoin test", "main-url")
+    jobs_processor = JustJoinOffersProcessor("Justjoin test")
 
     offers_links = jobs_processor.get_offers_links(main_url, 20)
     if not offers_links:

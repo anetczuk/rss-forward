@@ -58,7 +58,7 @@ def main():
 
     main_url = "https://bulldogjob.pl/companies/jobs/s/city,Warszawa/skills,C++/order,published,desc"
 
-    jobs_processor = BulldogjobOffersProcessor("Bulldog test", "main-url")
+    jobs_processor = BulldogjobOffersProcessor("Bulldog test")
 
     offers_links = jobs_processor.get_offers_links(main_url, 20)
     if not offers_links:

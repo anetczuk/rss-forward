@@ -13,7 +13,7 @@ import time
 from enum import Enum, unique
 
 import random
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
@@ -49,6 +49,9 @@ class PracujPlGenerator(RSSGenerator):
             self.params = params_dict.copy()
         self.filters_list = self.params.get(ParamsField.FILTER.value)
 
+        # implementation of simple cache
+        self.visited_offers_urls: JobOffersProcessor.OfferDataCacheDict = {}
+
     def authenticate(self, _login, _password):
         return True
 
@@ -68,6 +71,7 @@ class PracujPlGenerator(RSSGenerator):
             outfile = filter_data.get(ParamsField.OUTFILE.value)
 
             jobs_processor = PracujPlOffersProcessor(filter_label, filter_days)
+            jobs_processor.visited_offers_urls = self.visited_offers_urls
             content = jobs_processor.get_offers_content(filter_url, filter_items)
 
             ret_dict[outfile] = content
@@ -104,9 +108,13 @@ def get_offers_links(items_url: str, items_num) -> list[str]:
     for offer_item in offers_links_list:
         offer_url = offer_item["href"]
         full_url: str = urljoin(items_url, offer_url)
-        if full_url in full_list:
+        
+        url_parts = urlsplit(full_url)
+        clean_url = urlunsplit((url_parts.scheme, url_parts.netloc, url_parts.path, '', ''))
+        
+        if clean_url in full_list:
             continue
-        full_list.append(full_url)
+        full_list.append(clean_url)
 
     items_num = min(items_num, len(full_list))
     return full_list[0:items_num]
