@@ -41,7 +41,7 @@ import pprint
 
 from rssforward import logger
 from rssforward.rssgenerator import RSSGenerator
-from rssforward.source.waw4free import get_generator, get_content, MAIN_NAME
+from rssforward.source.waw4free import get_generator, MAIN_NAME, Waw4FreeGenerator
 from rssforward.utils import write_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -58,7 +58,8 @@ def main():
 
     # grab_by_generator()
 
-    offers_content = get_content(1)
+    generator = Waw4FreeGenerator()
+    offers_content = generator.get_content(1)
     # url = "https://waw4free.pl/informacja-2625-plan-na-aktywny-weekend-17-18-pazdziernika"
     # offers_content = get_content_from_links([url])
     if not offers_content:

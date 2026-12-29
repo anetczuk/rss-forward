@@ -22,6 +22,7 @@ from feedgen.feed import FeedGenerator
 from rssforward.utils import normalize_string, string2_to_date, write_data
 from rssforward.rssgenerator import RSSGenerator
 from rssforward.rss.utils import init_feed_gen, dumps_feed_gen, add_data_to_feed
+from rssforward.source.utils.datacache import DataCache
 from rssforward.source.utils.htmlbuild import convert_line, convert_list, convert_title, convert_content
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,35 +33,49 @@ MAIN_URL = "http://unts.waw.pl/"
 
 
 class UNTSGenerator(RSSGenerator):
+    def __init__(self):
+        super().__init__()
+
+        # implementation of simple cache
+        self.visited_items_urls: DataCache = DataCache()
 
     def authenticate(self, _login, _password):
         return True
 
     def generate(self) -> dict[str, str]:
         _LOGGER.info("========== running %s scraper ==========", MAIN_NAME)
-        content = get_content()
+        content = self.get_content()
         return {"news.xml": content}
 
+    def get_content(self):
+        news_links = get_news_links(10, throw=False)
+        if not news_links:
+            return None
 
-def get_content():
-    news_links = get_news_links(10, throw=False)
-    if not news_links:
-        return None
+        feed_gen: FeedGenerator = init_feed_gen(MAIN_URL)
+        feed_gen.title(MAIN_NAME)
+        feed_gen.description(MAIN_NAME)
 
-    feed_gen: FeedGenerator = init_feed_gen(MAIN_URL)
-    feed_gen.title(MAIN_NAME)
-    feed_gen.description(MAIN_NAME)
+        for full_url in news_links:
+            self.add_news(feed_gen, full_url)
 
-    for full_url in news_links:
-        add_news(feed_gen, full_url)
+        try:
+            content = dumps_feed_gen(feed_gen)
+        except ValueError:
+            _LOGGER.error("unable to dump feed, content:\n%s", feed_gen)
+            raise
 
-    try:
-        content = dumps_feed_gen(feed_gen)
-    except ValueError:
-        _LOGGER.error("unable to dump feed, content:\n%s", feed_gen)
-        raise
+        return content
 
-    return content
+    def add_news(self, feed_gen, item_url):
+        data_dict = self.visited_items_urls.get(item_url)
+        if data_dict:
+            _LOGGER.info("using item cache for: %s", item_url)
+        else:
+            data_dict = extract_news_data(item_url)
+            self.visited_items_urls[item_url] = data_dict
+
+        add_data_to_feed(feed_gen, data_dict)
 
 
 def get_news_links(posts_num, *, throw=True, raw_output=None):
@@ -112,11 +127,6 @@ def get_news_links(posts_num, *, throw=True, raw_output=None):
             full_list.append((full_url, news_date))
     items_num = min(posts_num, len(full_list))
     return full_list[0:items_num]
-
-
-def add_news(feed_gen, full_url):
-    offer_data = extract_news_data(full_url)
-    add_data_to_feed(feed_gen, offer_data)
 
 
 def extract_news_data(news_data=None, content: str = None):

@@ -41,7 +41,7 @@ import pprint
 
 from rssforward import logger
 from rssforward.rssgenerator import RSSGenerator
-from rssforward.source.umursynow import get_generator, get_content, MAIN_NAME, get_news_links
+from rssforward.source.umursynow import get_generator, MAIN_NAME, get_news_links, UMUrsynowGenerator
 from rssforward.utils import write_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,7 +65,8 @@ def main():
 
     # ruff: noqa: S108
     out_path = f"/tmp/{MAIN_NAME}.html"
-    offers_content = get_content(1, html_output=out_path)
+    generator = UMUrsynowGenerator()
+    offers_content = generator.get_content(1, html_output=out_path)
     if not offers_content:
         _LOGGER.error("FAILED")
         sys.exit(1)

@@ -53,6 +53,8 @@ def main():
         _LOGGER.error("FAILED")
         sys.exit(1)
 
+    pprint.pprint(news_links)  # noqa: T203
+
     full_url = news_links[0]
     offer_data = extract_news_data(full_url)
     _LOGGER.info("offer_data:\n%s", pprint.pformat(offer_data))

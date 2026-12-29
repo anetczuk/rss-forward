@@ -26,6 +26,7 @@ from rssforward.utils import (
 )
 from rssforward.rssgenerator import RSSGenerator
 from rssforward.rss.utils import init_feed_gen, dumps_feed_gen, add_data_to_feed
+from rssforward.source.utils.datacache import DataCache
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,35 +36,56 @@ MAIN_URL = "https://kidsalert.pl"
 
 
 class KidsAlertGenerator(RSSGenerator):
+    def __init__(self):
+        super().__init__()
+
+        # implementation of simple cache
+        self.visited_items_urls: DataCache = DataCache()
 
     def authenticate(self, _login, _password):
         return True
 
     def generate(self) -> dict[str, str]:
         _LOGGER.info("========== running %s scraper ==========", MAIN_NAME)
-        content = get_content()
+        content = self.get_content()
         return {"news.xml": content}
 
+    def get_content(self, items_num=20, html_output=None):
+        items_list = get_news_links(items_num, throw=False)
+        if not items_list:
+            return None
 
-def get_content(items_num=20, html_output=None):
-    items_list = get_news_links(items_num, throw=False)
-    if not items_list:
-        return None
+        feed_gen: FeedGenerator = init_feed_gen(MAIN_URL)
+        feed_gen.title(MAIN_NAME)
+        feed_gen.description(MAIN_NAME)
 
-    feed_gen: FeedGenerator = init_feed_gen(MAIN_URL)
-    feed_gen.title(MAIN_NAME)
-    feed_gen.description(MAIN_NAME)
+        for item_url in items_list:
+            self.add_news(feed_gen, item_url, html_output)
 
-    for item_url in items_list:
-        add_news(feed_gen, item_url, html_output)
+        try:
+            content = dumps_feed_gen(feed_gen)
+        except ValueError:
+            _LOGGER.error("unable to dump feed, content:\n%s", feed_gen)
+            raise
 
-    try:
-        content = dumps_feed_gen(feed_gen)
-    except ValueError:
-        _LOGGER.error("unable to dump feed, content:\n%s", feed_gen)
-        raise
+        return content
 
-    return content
+    def add_news(self, feed_gen, item_url, html_output=None):
+        data_dict = self.visited_items_urls.get(item_url)
+        if data_dict:
+            _LOGGER.info("using item cache for: %s", item_url)
+        else:
+            data_dict = extract_news_data(item_url)
+            self.visited_items_urls[item_url] = data_dict
+
+        if not data_dict:
+            return
+
+        if html_output:
+            _LOGGER.info("writing html content to file: %s", html_output)
+            content = data_dict["content"]
+            write_data(html_output, content)
+        add_data_to_feed(feed_gen, data_dict)
 
 
 def get_news_links(posts_num=9999, *, throw=True):
@@ -84,17 +106,6 @@ def get_news_links(posts_num=9999, *, throw=True):
     items_num = min(posts_num, len(data_list))
     data_list = data_list[0:items_num]
     return [f"""https://kidsalert.pl/alerts/{item["id"]}/?lang=pl""" for item in data_list]
-
-
-def add_news(feed_gen, item_url, html_output=None):
-    offer_data = extract_news_data(item_url)
-    if not offer_data:
-        return
-    if html_output:
-        _LOGGER.info("writing html content to file: %s", html_output)
-        content = offer_data["content"]
-        write_data(html_output, content)
-    add_data_to_feed(feed_gen, offer_data)
 
 
 def extract_news_data(item_url=None, content=None):
